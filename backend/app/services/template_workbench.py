@@ -1,8 +1,11 @@
 """Private template drafts, bounded grids and independently reviewed publications."""
 
+import hashlib
 import json
+import re
 from contextlib import closing
-from uuid import uuid4
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
 
 from app.errors import ApiError
 from app.rendering.renderer import render_template
@@ -14,6 +17,10 @@ from app.services.templates import (
     field_capacity_errors,
     validate_template_payload,
 )
+
+COMMUNITY_SOURCE = re.compile(r"^draft-[0-9a-f-]{36}-v[1-9][0-9]*$")
+IDEMPOTENCY_TTL = timedelta(hours=24)
+
 
 SAMPLE_FIELDS = {
     "title": "示例标题", "subtitle": "副标题", "body": "示例正文，请替换为自己的内容。",
@@ -40,7 +47,16 @@ def initialize(database):
                 draft_version INTEGER NOT NULL, document_json TEXT NOT NULL,
                 thumbnail_png BLOB NOT NULL, author_account_id TEXT NOT NULL REFERENCES accounts(id),
                 reviewer_account_id TEXT NOT NULL REFERENCES accounts(id), published_at TEXT NOT NULL,
+                copy_policy TEXT NOT NULL DEFAULT 'members' CHECK(copy_policy IN ('members','view_only')),
+                publisher_display_name TEXT NOT NULL DEFAULT '',
                 UNIQUE(draft_id,draft_version)
+            );
+            CREATE TABLE IF NOT EXISTS copy_idempotency (
+                owner_id TEXT NOT NULL, idempotency_key TEXT NOT NULL,
+                request_hash TEXT NOT NULL CHECK(length(request_hash) = 64),
+                draft_id TEXT NOT NULL REFERENCES template_drafts(id),
+                created_at TEXT NOT NULL, expires_at TEXT NOT NULL,
+                PRIMARY KEY(owner_id, idempotency_key)
             );
             CREATE TRIGGER IF NOT EXISTS template_publications_no_update
             BEFORE UPDATE ON template_publications BEGIN
@@ -51,6 +67,19 @@ def initialize(database):
                 SELECT RAISE(ABORT,'published templates are immutable');
             END;
         """)
+        columns = {
+            row["name"] for row in connection.execute("PRAGMA table_info(template_publications)")
+        }
+        if "copy_policy" not in columns:
+            connection.execute(
+                "ALTER TABLE template_publications ADD COLUMN copy_policy TEXT NOT NULL"
+                " DEFAULT 'members' CHECK(copy_policy IN ('members','view_only'))"
+            )
+        if "publisher_display_name" not in columns:
+            connection.execute(
+                "ALTER TABLE template_publications ADD COLUMN publisher_display_name TEXT"
+                " NOT NULL DEFAULT ''"
+            )
 
 
 def encode(value):
@@ -94,7 +123,9 @@ def version_matches(row, version):
             "模板草稿已更新，请重新载入后再操作", {"currentVersion": row["version"]})
 
 
-def create(service, owner, current, source_id, name):
+def create(service, owner, current, source_id, name, idempotency_key=None):
+    if COMMUNITY_SOURCE.fullmatch(source_id):
+        return _copy_publication(service, owner, current, source_id, name, idempotency_key)
     document = validated(service.template(source_id))
     document["name"] = name.strip()
     require(bool(document["name"]), 422, "VALIDATION_ERROR", "模板名称不能为空")
@@ -107,7 +138,63 @@ def create(service, owner, current, source_id, name):
             (identifier, owner, account["id"] if account else None, source_id,
              encode(document), stamp, stamp),
         )
-        return view(owned(connection, owner, identifier))
+        return view(owned(connection, owner, identifier)), False
+
+
+def _request_hash(source_id, name):
+    payload = f"POST /api/v2/template-drafts\n{source_id}\n{name}"
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _copy_publication(service, owner, current, source_id, name, idempotency_key):
+    """Copy a community publication into a private draft.
+
+    Login, copy policy and idempotency apply to community sources only; the
+    built-in template path in ``create`` keeps its previous behaviour.
+    """
+    with service.db.transaction() as connection:
+        accounts.require_account(connection, current)
+        document_name = name.strip()
+        require(bool(document_name), 422, "VALIDATION_ERROR", "模板名称不能为空")
+        publication = connection.execute(
+            "SELECT * FROM template_publications WHERE id=?", (source_id,)
+        ).fetchone()
+        require(publication is not None, 404, "NOT_FOUND", "未找到已发布模板",
+                {"publicationId": source_id})
+        require(publication["copy_policy"] != "view_only", 403, "COPY_FORBIDDEN",
+                "该模板仅可浏览，发布者未开放复制", {"publicationId": source_id})
+        key = (idempotency_key or "").strip()
+        require(bool(key), 422, "VALIDATION_ERROR", "社区复制需要 Idempotency-Key 请求头",
+                {"header": "Idempotency-Key"})
+        try:
+            normalized_key = str(UUID(key))
+        except ValueError:
+            require(False, 422, "VALIDATION_ERROR", "Idempotency-Key 必须是 UUID",
+                    {"header": "Idempotency-Key"})
+        digest = _request_hash(source_id, document_name)
+        existing = connection.execute(
+            "SELECT * FROM copy_idempotency WHERE owner_id=? AND idempotency_key=?",
+            (owner, normalized_key),
+        ).fetchone()
+        if existing is not None:
+            require(existing["request_hash"] == digest, 409, "IDEMPOTENCY_CONFLICT",
+                    "同一幂等键对应了不同的复制请求")
+            return view(owned(connection, owner, existing["draft_id"])), True
+        document = validated(json.loads(publication["document_json"]))
+        document["name"] = document_name
+        identifier, stamp = str(uuid4()), now()
+        connection.execute(
+            "INSERT INTO template_drafts(id,owner_id,author_account_id,status,source_template_id,"
+            "document_json,created_at,updated_at) VALUES (?,?,?,'draft',?,?,?,?)",
+            (identifier, owner, None, source_id, encode(document), stamp, stamp),
+        )
+        connection.execute(
+            "INSERT INTO copy_idempotency(owner_id,idempotency_key,request_hash,draft_id,"
+            "created_at,expires_at) VALUES (?,?,?,?,?,?)",
+            (owner, normalized_key, digest, identifier, stamp,
+             (datetime.now(UTC) + IDEMPOTENCY_TTL).isoformat()),
+        )
+        return view(owned(connection, owner, identifier)), False
 
 
 def grid_document(document, grid):
@@ -240,7 +327,10 @@ def published_row(database, identifier):
     # Studio.template may be called inside an existing write transaction. A
     # separate WAL read must not acquire a second BEGIN IMMEDIATE writer lock.
     with closing(database.connect()) as connection:
-        row = connection.execute("SELECT * FROM template_publications WHERE id=?", (identifier,)).fetchone()
+        row = connection.execute(
+            f"SELECT {PUBLICATION_SELECT} FROM {PUBLICATION_FROM} WHERE p.id=?",
+            (identifier,),
+        ).fetchone()
     require(row is not None, 404, "NOT_FOUND", "未找到已发布模板")
     return row
 
@@ -256,4 +346,43 @@ def publication_view(row):
         "scenario": document["scenario"], "style": document["style"],
         "thumbnailUrl": f"/api/v2/published-templates/{row['id']}/thumbnail",
         "publishedAt": row["published_at"],
+        "publisherDisplayName": row["publisher_display_name"],
+        "copyPolicy": row["copy_policy"],
     }
+
+
+PUBLICATION_SELECT = (
+    "p.id, p.draft_id, p.draft_version, p.document_json, p.thumbnail_png,"
+    " p.author_account_id, p.reviewer_account_id, p.published_at, p.copy_policy,"
+    " COALESCE(NULLIF(p.publisher_display_name, ''), a.nickname, '')"
+    " AS publisher_display_name"
+)
+PUBLICATION_FROM = "template_publications p LEFT JOIN accounts a ON a.id = p.author_account_id"
+
+
+def published_list(database, q=None, scenario=None, style=None, limit=50, offset=0):
+    """Filter the visible publications first, then count and page the same set."""
+    clauses, params = [], []
+    if q:
+        clauses.append(
+            "(json_extract(p.document_json, '$.name') LIKE ?"
+            " OR COALESCE(NULLIF(p.publisher_display_name, ''), a.nickname, '') LIKE ?)"
+        )
+        params.extend([f"%{q}%", f"%{q}%"])
+    if scenario:
+        clauses.append("json_extract(p.document_json, '$.scenario') = ?")
+        params.append(scenario)
+    if style:
+        clauses.append("json_extract(p.document_json, '$.style') = ?")
+        params.append(style)
+    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+    with closing(database.connect()) as connection:
+        total = connection.execute(
+            f"SELECT count(*) FROM {PUBLICATION_FROM}{where}", params
+        ).fetchone()[0]
+        rows = connection.execute(
+            f"SELECT {PUBLICATION_SELECT} FROM {PUBLICATION_FROM}{where}"
+            " ORDER BY p.published_at DESC, p.id ASC LIMIT ? OFFSET ?",
+            [*params, limit, offset],
+        ).fetchall()
+    return {"items": [publication_view(row) for row in rows], "total": total}
