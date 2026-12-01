@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 import { api, ApiError, ensureSession, errorText } from '../api/client'
 import { fieldKeys, fieldLabels } from '../api/types'
 import type { FieldKey, Fields, Template, TemplateSummary } from '../api/types'
@@ -10,6 +10,7 @@ import { workbench } from '../api/workbench'
 import type { Grid, GridTarget, Publication, TemplateDraft } from '../api/workbench'
 
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T
+const route = useRoute()
 const sources = ref<TemplateSummary[]>([])
 const drafts = ref<TemplateDraft[]>([])
 const publications = ref<Publication[]>([])
@@ -91,18 +92,23 @@ async function load() {
   try {
     await ensureSession()
     const [catalog, saved, published, me] = await Promise.all([api.templates(), workbench.drafts(), workbench.published(), workspace.me()])
-    sources.value = catalog.items; drafts.value = saved.items; publications.value = published.items; identity.value = me
-    if (!sourceId.value) sourceId.value = catalog.items[0]?.id || ''
+    sources.value = catalog.items.filter(item => !item.id.startsWith('draft-'))
+    drafts.value = saved.items; publications.value = published.items; identity.value = me
+    if (!sources.value.some(item => item.id === sourceId.value)) sourceId.value = sources.value[0]?.id || ''
     queue.value = reviewer.value ? (await workbench.queue()).items : []
+    const draftId = route.query.draftId
+    if (typeof draftId === 'string' && draftId && !dirty.value && active.value?.id !== draftId) {
+      await openDraft(draftId)
+    }
   } catch (cause) { fail(cause) }
   finally { loading.value = false }
 }
 async function create() {
   await action('create', async () => { accept(await workbench.create(sourceId.value, newName.value.trim())); message.value = '已创建私有草稿，可开始修改。' })
 }
-async function selectDraft(item: TemplateDraft) {
+async function openDraft(id: string) {
   if (dirty.value) return
-  await action('open', async () => { accept(await workbench.draft(item.id)); assetId.value = '' })
+  await action('open', async () => { accept(await workbench.draft(id)); assetId.value = '' })
 }
 async function saveDraft() {
   if (!active.value || !edited.value) return null
@@ -180,7 +186,7 @@ onBeforeUnmount(() => { revokePreview(); revokeReview() })
     <div v-else class="workbench-layout">
       <aside class="workbench-sidebar">
         <section class="workbench-card"><h2>新建模板</h2><label>起始模板<select v-model="sourceId" :disabled="!!pending || dirty"><option v-for="source in sources" :key="source.id" :value="source.id">{{ source.name }}</option></select></label><label>模板名称<input v-model="newName" maxlength="60" :disabled="!!pending || dirty" /></label><button class="button primary" :disabled="!!pending || dirty || !sourceId || !newName.trim()" @click="create">创建私有草稿</button><p v-if="dirty" class="muted">请先保存当前修改，再新建或切换模板。</p></section>
-        <section class="workbench-card"><h2>我的模板草稿</h2><p v-if="!drafts.length" class="muted">还没有模板草稿，从上方选择起始模板。</p><button v-for="item in drafts" :key="item.id" class="draft-item" :class="{ selected: active?.id === item.id }" :disabled="!!pending || dirty" @click="selectDraft(item)"><strong>{{ item.document.name }}</strong><small>{{ statusLabels[item.status] }} · 版本 {{ item.version }}</small></button></section>
+        <section class="workbench-card"><h2>我的模板草稿</h2><p v-if="!drafts.length" class="muted">还没有模板草稿，从上方选择起始模板。</p><button v-for="item in drafts" :key="item.id" class="draft-item" :class="{ selected: active?.id === item.id }" :disabled="!!pending || dirty" @click="openDraft(item.id)"><strong>{{ item.document.name }}</strong><small>{{ statusLabels[item.status] }} · 版本 {{ item.version }}</small></button></section>
       </aside>
       <section v-if="active && edited" class="workbench-editor workbench-card">
         <div class="workbench-editor-title"><div><h2>{{ active.document.name }}</h2><span class="muted">{{ statusLabels[active.status] }} · 版本 {{ active.version }} · {{ dirty ? '有未保存修改' : '已保存' }}</span></div><button class="button primary" :disabled="!editable || !!pending || !dirty" @click="save">{{ pending === 'save' ? '正在保存…' : '保存模板' }}</button></div>

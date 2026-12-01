@@ -26,7 +26,7 @@ async function imageRequest(path: string, body: unknown): Promise<string> {
 
 export const workbench = {
   drafts: () => request<{ items: TemplateDraft[] }>('/api/v2/template-drafts'),
-  draft: (id: string) => request<TemplateDraft>('/api/v2/template-drafts/' + id),
+  draft: (id: string) => request<TemplateDraft>('/api/v2/template-drafts/' + encodeURIComponent(id)),
   create: (sourceTemplateId: string, name: string) => request<TemplateDraft>('/api/v2/template-drafts', json({ sourceTemplateId, name })),
   save: (id: string, expectedVersion: number, document: Template, grid: Grid | null) => request<TemplateDraft>('/api/v2/template-drafts/' + id, json({ expectedVersion, document, grid }, 'PATCH')),
   preview: (draft: TemplateDraft, fields: Fields, assetId?: string) => imageRequest(`/api/v2/template-drafts/${draft.id}/preview`, { expectedVersion: draft.version, fields, ...(assetId ? { assetId } : {}) }),
