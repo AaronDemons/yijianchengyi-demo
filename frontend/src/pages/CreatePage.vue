@@ -6,6 +6,8 @@ import MaterialPicker from '../components/MaterialPicker.vue'
 import LayoutEditor from '../components/LayoutEditor.vue'
 import { useCreator } from '../composables/useCreator'
 import { fieldKeys, fieldLabels, styleLabels } from '../api/types'
+import type { FieldKey, Fields } from '../api/types'
+import type { LayoutResult } from '../api/extensions'
 import { useServiceStore } from '../stores/service'
 const c = useCreator()
 const service = useServiceStore()
@@ -22,6 +24,9 @@ const previewUrl = computed(() => currentPreview.value ? `/api/assets/${task.val
 watch(previewUrl, () => { previewFailed.value = false; zoomOpen.value = false })
 const analysisValid = computed(() => !!task.value?.analysis && !dirty.value)
 const imageUrl = computed(() => draft.assetIds[0] ? `/api/assets/${draft.assetIds[0]}/file` : '')
+function updateLayoutField(key: FieldKey, value: string) { draft.fields[key] = value }
+function replaceLayoutFields(fields: Fields) { Object.assign(draft.fields, fields) }
+function layoutSaved(result: LayoutResult) { previewFailed.value = false; c.applyLayout(result) }
 </script>
 <template>
   <div class="page creator-page">
@@ -73,7 +78,21 @@ const imageUrl = computed(() => draft.assetIds[0] ? `/api/assets/${draft.assetId
           <button v-if="previewUrl && !previewFailed" class="preview-image-button" title="放大查看作品" @click="zoomOpen = true; zoom = 100"><img class="generated-preview" :src="previewUrl" @error="previewFailed = true" :alt="`${task?.fields.title || '作品'}的服务端生成预览`" /></button>
           <div v-else-if="previewFailed" class="preview-placeholder"><h3>预览图片加载失败</h3><button class="button outline" @click="previewFailed = false">重试加载</button></div><div v-else-if="job || restoringJob" class="preview-progress" role="status"><span class="spinner big" /><h3>{{ progressLabel }}</h3><p>服务端排版任务正在处理，请稍候。</p><div class="progress-track"><span :style="{ width: `${job?.progress || 0}%` }" /></div><span>{{ job?.progress || 0 }}%</span><p v-if="job?.queuePosition" class="field-help">当前排队位置：第 {{ job.queuePosition }} 位</p><p v-if="waitLong" class="field-help">任务仍在处理，可以离开页面，稍后继续查看。</p></div>
           <div v-else class="preview-placeholder"><div class="placeholder-paper"><span /><span /><span /><AppIcon name="image" :size="44" /><span /><span /></div><h3>{{ dirty && task ? '内容已修改，等待重新生成' : '好作品，从一句话开始。' }}</h3><p>补齐内容并确认重要事实后，<br>这里将展示真实生成的图片。</p></div>
-        </div><div class="preview-footer"><span><span class="status-dot" />{{ currentPreview ? '当前版本 · 可下载' : job ? '正在生成 · 草稿已保存' : '尚未生成图片' }}</span><span>服务端排版</span></div><div class="preview-tip"><AppIcon name="spark" :size="18" /><p><strong>一点创作小建议</strong><br>标题简洁一点，正文清楚一点。把时间和地点写完整，让信息和设计一起被看见。</p></div><LayoutEditor v-if="task?.templateId" :task="task" :busy="busy || conflict || sessionLost" :flush="c.prepareLayout" @saved="c.applyLayout" /></aside>
+        </div><div class="preview-footer"><span><span class="status-dot" />{{ currentPreview ? '当前版本 · 可下载' : job ? '正在生成 · 草稿已保存' : '尚未生成图片' }}</span><span>服务端排版</span></div><div class="preview-tip"><AppIcon name="spark" :size="18" /><p><strong>一点创作小建议</strong><br>标题简洁一点，正文清楚一点。把时间和地点写完整，让信息和设计一起被看见。</p></div>
+        <LayoutEditor
+          v-if="task?.templateId"
+          :task="task"
+          :fields="draft.fields"
+          :image-url="imageUrl"
+          :image-present="draft.assetIds.length > 0"
+          :dirty="dirty"
+          :busy="busy || conflict || sessionLost"
+          :flush="c.prepareLayout"
+          @saved="layoutSaved"
+          @field-change="updateLayoutField"
+          @fields-replace="replaceLayoutFields"
+        />
+      </aside>
     </div>
     <MaterialPicker v-if="materialOpen" @close="materialOpen = false" @selected="id => { draft.assetIds = [id]; materialOpen = false }" />
     <div v-if="zoomOpen" class="preview-modal" role="dialog" aria-modal="true" aria-label="放大查看作品" @click.self="zoomOpen = false"><div class="preview-modal-toolbar"><strong>作品细节</strong><label>缩放<select v-model="zoom"><option :value="50">50%</option><option :value="100">100%</option><option :value="150">150%</option><option :value="200">200%</option></select></label><button class="button outline compact" @click="zoomOpen = false">关闭预览</button></div><div class="preview-modal-scroll"><img :src="previewUrl" :alt="task?.fields.title || '作品'" :style="{ width: template ? template.canvas.width * zoom / 100 + 'px' : zoom + '%', maxWidth: 'none' }" /></div></div>
