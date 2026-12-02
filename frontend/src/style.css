@@ -80,3 +80,44 @@
 .page-dot.confirm{background:#d8a13a}
 .page-dot.fresh{background:#5c8a63}
 @keyframes dot-pulse{0%,100%{opacity:1}50%{opacity:.25}}
+
+/* ---------- 文字、图片与基础拖动编辑 ---------- */
+.layout-editor-body{padding-top:14px}
+.layout-editor .layout-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 0;color:#8b9782;font-size:10px}
+.layout-history{display:flex;align-items:center;gap:7px}
+.layout-tool-button{border:1px solid #dbe3d3;border-radius:6px;padding:7px 10px;background:#fbfcf8;color:#65765b;font-size:11px}
+.layout-tool-button:hover:not(:disabled){border-color:#9aae8d;background:#f3f7ed}
+.layout-tool-button:disabled{opacity:.38;cursor:default}
+.layout-notice{margin:12px 0;padding:10px 12px;border:1px solid #dfe9d6;border-radius:6px;background:#f3f8ed;color:#668056;font-size:10px;line-height:1.7}
+.layout-editor .layout-map{width:100%;max-width:320px;max-height:none;margin:16px auto;border:1px solid #d8dfd0;border-radius:5px;box-shadow:0 5px 16px #31462a12;touch-action:none;isolation:isolate}
+.layout-decoration{position:absolute;pointer-events:none;z-index:0}
+.layout-editor .layout-map button{position:absolute;overflow:hidden;font-size:inherit;border:1px dashed #aebba5;background:#f0f5ea99;color:#52684a;padding:2px;touch-action:none;cursor:grab;user-select:none}
+.layout-editor .layout-map button:active{cursor:grabbing}
+.layout-editor .layout-map button.selected{z-index:5;border:2px solid #2f6945;background:#d9eadc99;box-shadow:0 0 0 2px #ffffff55}
+.layout-editor .layout-map button.empty{opacity:.7}
+.layout-map-text,.layout-map-label{display:block;width:100%;height:100%;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere;pointer-events:none}
+.layout-map-label{display:grid;place-items:center;padding:3px;font-size:9px;text-align:center;color:#597078}
+.layout-editor .layout-map button.image-map-box{z-index:1;background-color:#d8e2e6;background-repeat:no-repeat;background-position:center}
+.layout-editor .layout-map button.image-map-box.empty{background-image:linear-gradient(135deg,#dce6e8 25%,transparent 25%,transparent 50%,#dce6e8 50%,#dce6e8 75%,transparent 75%);background-size:14px 14px}
+.layout-editor .layout-map button.layout-map-field{z-index:2;background:transparent;color:inherit}
+.layout-editor .layout-map button.layout-map-field.selected{background:#d9eadc99}
+.layout-drag-help{margin-top:-6px}
+.layout-content-editor textarea{display:block;width:100%;margin-top:7px;padding:10px 11px;border:1px solid #dce3d3;border-radius:6px;background:#fdfefb;color:#4d6045;font:inherit;font-size:12px;line-height:1.8;resize:vertical}
+.layout-style-row{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0}
+.layout-align-control>span,.layout-weight-control>span{display:block;margin-bottom:7px;color:#65755b;font-size:11px}
+.segmented-control{display:flex;border:1px solid #dce3d4;border-radius:6px;overflow:hidden;background:#f9fbf6}
+.segmented-control button{flex:1;min-height:33px;padding:6px 5px;border:0;border-right:1px solid #e1e7da;background:transparent;color:#74826a;font-size:10px;cursor:pointer}
+.segmented-control button:last-child{border-right:0}
+.segmented-control button.active{background:#dfead8;color:#33563d;font-weight:600}
+.layout-editor .layout-values{gap:10px;margin:14px 0}
+.layout-editor .layout-values label{display:flex;flex-direction:column;gap:5px;min-width:0;color:#65755b;font-size:11px}
+.layout-editor .layout-values input[type=number]{width:100%;padding:8px;border:1px solid #dce1d9;border-radius:6px;background:#fff;color:#344332}
+.color-input-wrap{display:flex;align-items:center;gap:7px;min-height:36px;padding:3px 7px;border:1px solid #dce1d9;border-radius:6px;background:#fff}
+.color-input-wrap input[type=color]{width:38px;height:28px;margin:0;padding:1px;border:0;background:transparent}
+.color-input-wrap code{font-size:10px;color:#667166}
+.layout-size-range{display:block;width:100%;margin:5px 0 16px;accent-color:#557a48}
+.layout-coordinates{grid-template-columns:1fr 1fr;padding-top:13px;border-top:1px solid #edf0e8}
+.layout-save-actions{margin-top:18px;padding-top:15px;border-top:1px solid #edf0e8}
+.layout-shortcut-help{margin:10px 0 0;font-size:9px}
+.layout-editor button:focus-visible,.layout-editor input:focus-visible,.layout-editor select:focus-visible,.layout-editor textarea:focus-visible{outline:2px solid #779b68;outline-offset:1px}
+@media(max-width:650px){.layout-style-row{grid-template-columns:1fr}.layout-editor .layout-toolbar{align-items:flex-start}.layout-editor .layout-toolbar>span{text-align:right}.layout-editor .layout-map{max-width:280px}}
