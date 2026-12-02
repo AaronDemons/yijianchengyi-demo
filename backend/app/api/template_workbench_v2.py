@@ -3,8 +3,9 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Query, Response
+from fastapi import APIRouter, Header, Query, Response
 from fastapi import Path as PathParam
+from fastapi.responses import JSONResponse
 from pydantic import Field, StrictInt, model_validator
 
 from app.api.accounts_v2 import RawSession
@@ -74,8 +75,14 @@ def drafts(service: Service, owner: Owner):
 
 
 @router.post("/template-drafts", status_code=201)
-def create(payload: CreateDraft, service: Service, owner: Owner, current: RawSession):
-    return workbench.create(service, owner, current, payload.source_template_id, payload.name)
+def create(payload: CreateDraft, service: Service, owner: Owner, current: RawSession,
+           idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None):
+    draft, replayed = workbench.create(
+        service, owner, current, payload.source_template_id, payload.name, idempotency_key
+    )
+    if replayed:
+        return JSONResponse(status_code=200, content=draft)
+    return draft
 
 
 @router.get("/template-drafts/{draftId}")
@@ -123,12 +130,16 @@ async def review_preview(draft_id: DraftId, payload: VersionRequest, service: Se
 
 
 @router.get("/published-templates")
-def published(service: Service, limit: Annotated[int, Query(ge=1, le=100)] = 50,
+def published(service: Service,
+              q: Annotated[str | None, Query(max_length=100)] = None,
+              scenario: Literal["poster", "article_image"] | None = None,
+              style: Literal["fresh", "asymmetric", "lively", "elegant", "modern", "retro"]
+              | None = None,
+              limit: Annotated[int, Query(ge=1, le=100)] = 50,
               offset: Annotated[int, Query(ge=0)] = 0):
-    with service.db.transaction() as connection:
-        rows = connection.execute("SELECT * FROM template_publications ORDER BY published_at DESC LIMIT ? OFFSET ?", (limit, offset)).fetchall()
-        total = connection.execute("SELECT count(*) FROM template_publications").fetchone()[0]
-    return {"items": [workbench.publication_view(row) for row in rows], "total": total}
+    return workbench.published_list(
+        service.db, q=q, scenario=scenario, style=style, limit=limit, offset=offset
+    )
 
 
 @router.get("/published-templates/{publicationId}")
