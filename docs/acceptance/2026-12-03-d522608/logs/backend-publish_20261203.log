@@ -1,0 +1,52 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- C:/workspace\yijianchengyi-demo\backend\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:/workspace\yijianchengyi-demo\tmp\stage-progress-audit-20261202-e0c84217\source\backend
+configfile: pyproject.toml
+plugins: anyio-4.15.1
+collecting ... collected 1 item
+
+tests/test_template_workbench_v2.py::test_only_other_reviewer_can_approve_immutable_publication FAILED [100%]
+
+================================== FAILURES ===================================
+_________ test_only_other_reviewer_can_approve_immutable_publication __________
+
+client = <starlette.testclient.TestClient object at 0x0000025169C81280>
+
+    def test_only_other_reviewer_can_approve_immutable_publication(client):
+        author_token = register(client, role="reviewer")
+        draft = submit(client, create(client))
+        url = f"/api/v2/template-drafts/{draft['id']}/review"
+        request = {"expectedVersion": draft["version"], "decision": "approve", "comment": "布局可用"}
+        response = client.post(url, json=request)
+        assert response.status_code == 403 and response.json()["error"]["code"] == "SELF_REVIEW_FORBIDDEN"
+        review_preview_url = f"/api/v2/template-drafts/{draft['id']}/review-preview"
+        assert client.post(review_preview_url, json={"expectedVersion": draft["version"]}).status_code == 403
+        register(client, "reviewer@example.com", "reviewer")
+        assert client.get("/api/v2/template-reviews").json()["items"][0]["id"] == draft["id"]
+        reviewer_preview = client.post(review_preview_url, json={"expectedVersion": draft["version"]})
+        assert reviewer_preview.status_code == 200, reviewer_preview.text
+        with Image.open(io.BytesIO(reviewer_preview.content)) as image:
+            image.load()
+            assert image.size == (1080, 1440)
+        response = client.post(url, json=request)
+>       assert response.status_code == 200, response.text
+E       AssertionError: {"error":{"code":"INTERNAL_ERROR","message":"服务暂时出现问题，请稍后重试","details":{}},"requestId":"5ee3c20d-2401-4008-823b-79b67a9e9278"}
+E       assert 500 == 200
+E        +  where 500 = <Response [500 Internal Server Error]>.status_code
+
+tests\test_template_workbench_v2.py:190: AssertionError
+------------------------------ Captured log call ------------------------------
+ERROR    app.errors:errors.py:52 请求执行失败 requestId=5ee3c20d-2401-4008-823b-79b67a9e9278 exceptionType=OperationalError
+============================== warnings summary ===============================
+..\..\..\..\backend\.venv\Lib\site-packages\fastapi\testclient.py:1
+  C:/workspace\yijianchengyi-demo\backend\.venv\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: C:/workspace\yijianchengyi-demo\tmp\acceptance-defects-report-20261203-8f1d2c74\backend-publish-repro.xml -
+=========================== short test summary info ===========================
+FAILED tests/test_template_workbench_v2.py::test_only_other_reviewer_can_approve_immutable_publication - AssertionError: {"error":{"code":"INTERNAL_ERROR","message":"服务暂时出现问题，请稍后重试","details":{}},"requestId":"5ee3c20d-2401-4008-823b-79b67a9e9278"}
+assert 500 == 200
+ +  where 500 = <Response [500 Internal Server Error]>.status_code
+======================== 1 failed, 1 warning in 11.89s ========================
