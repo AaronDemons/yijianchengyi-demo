@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="1" time="11.845" timestamp="2026-12-03T15:25:35.167252+08:00" hostname="TEST-HOST"><testcase classname="tests.test_template_workbench_v2" name="test_only_other_reviewer_can_approve_immutable_publication" time="10.755"><failure message="AssertionError: {&quot;error&quot;:{&quot;code&quot;:&quot;INTERNAL_ERROR&quot;,&quot;message&quot;:&quot;服务暂时出现问题，请稍后重试&quot;,&quot;details&quot;:{}},&quot;requestId&quot;:&quot;5ee3c20d-2401-4008-823b-79b67a9e9278&quot;}&#10;assert 500 == 200&#10; +  where 500 = &lt;Response [500 Internal Server Error]&gt;.status_code">client = &lt;starlette.testclient.TestClient object at 0x0000025169C81280&gt;
+
+    def test_only_other_reviewer_can_approve_immutable_publication(client):
+        author_token = register(client, role="reviewer")
+        draft = submit(client, create(client))
+        url = f"/api/v2/template-drafts/{draft['id']}/review"
+        request = {"expectedVersion": draft["version"], "decision": "approve", "comment": "布局可用"}
+        response = client.post(url, json=request)
+        assert response.status_code == 403 and response.json()["error"]["code"] == "SELF_REVIEW_FORBIDDEN"
+        review_preview_url = f"/api/v2/template-drafts/{draft['id']}/review-preview"
+        assert client.post(review_preview_url, json={"expectedVersion": draft["version"]}).status_code == 403
+        register(client, "reviewer@example.com", "reviewer")
+        assert client.get("/api/v2/template-reviews").json()["items"][0]["id"] == draft["id"]
+        reviewer_preview = client.post(review_preview_url, json={"expectedVersion": draft["version"]})
+        assert reviewer_preview.status_code == 200, reviewer_preview.text
+        with Image.open(io.BytesIO(reviewer_preview.content)) as image:
+            image.load()
+            assert image.size == (1080, 1440)
+        response = client.post(url, json=request)
+&gt;       assert response.status_code == 200, response.text
+E       AssertionError: {"error":{"code":"INTERNAL_ERROR","message":"服务暂时出现问题，请稍后重试","details":{}},"requestId":"5ee3c20d-2401-4008-823b-79b67a9e9278"}
+E       assert 500 == 200
+E        +  where 500 = &lt;Response [500 Internal Server Error]&gt;.status_code
+
+tests\test_template_workbench_v2.py:190: AssertionError</failure></testcase></testsuite></testsuites>

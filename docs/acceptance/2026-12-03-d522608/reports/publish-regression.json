@@ -1,0 +1,18 @@
+{
+  "columns": [
+    "id",
+    "draft_id",
+    "draft_version",
+    "document_json",
+    "thumbnail_png",
+    "author_account_id",
+    "reviewer_account_id",
+    "published_at",
+    "copy_policy",
+    "publisher_display_name"
+  ],
+  "columnCount": 10,
+  "actualInsert": "INSERT INTO template_publications VALUES (?,?,?,?,?,?,?,?)",
+  "error": "table template_publications has 10 columns but 8 values were supplied",
+  "databaseModified": false
+}

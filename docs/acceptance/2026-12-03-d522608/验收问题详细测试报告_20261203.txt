@@ -1,0 +1,250 @@
+公开脱敏副本：组员实名已替换为功能角色，测试机个人路径和主机名已替换为占位值。
+错误、断言、测试数量和版本信息保留；本地原始证据未修改。公开包校验值见证据索引.json。
+
+一键成艺上阶段开发验收问题详细测试报告
+报告日期：2026年12月3日
+
+一、报告范围与结论
+
+主被测版本：d522608943f1ccdd28e08ba15ec126dd8594e70e。
+该版本包含多页功能、社区前后端和高级编辑；报告整理12月1—2日验收证据，并于12月3日对确认缺陷进行定向复现。
+本次开始核查时，GitHub main仍为上述版本。报告针对固定源码快照，不检查公网部署版本，不代表后续修复提交已经通过。
+
+结论：已实际复现5项业务缺陷，包括2项P1、3项P2；另有4项静态审查问题待故障注入验证。快照哈希校验失败属于交付记录问题，另列；本地模型真实联调缺证据属于待验证项，不计作已执行失败用例。
+P1表示阻断核心流程或存在关键输入被覆盖风险；P2表示交互、展示和故障恢复问题。
+
+二、版本、环境与测试方法
+
+1. 固定源码
+   GitHub：https://github.com/zmxcv294/yijianchengyi-demo
+   主版本：d522608943f1ccdd28e08ba15ec126dd8594e70e。
+   历史参考：0da14069308c1ba1bca3f7602bb4e89eaf58ba96（多页）、39e054b43b7f26dbf890b8dd7d8b150b96bf18f2（社区前端）。
+   主版本隔离快照的172个Git blob哈希已逐一与GitHub树核对。原工作区未被覆盖。
+
+2. 12月3日复现环境
+   操作系统：Windows，64位。
+   Python：3.12.16；Node：v26.13.1；pytest：9.2.0。
+   FastAPI：0.162.0；Starlette：1.10.0；httpx：0.28.1；Pydantic：2.14.1。
+   Pillow：13.0.0；Playwright：1.64.1。
+   浏览器渲染：项目实际安装的bundled Chromium；未记录其精确浏览器版本。
+   前端组件复现：Vitest 2.1.9、JSDOM、Vue Test Utils，API响应按用例模拟。
+
+3. 数据与外部依赖
+   后端使用新建的本地测试SQLite和虚构账号；不使用现网数据库或已有作品。
+   模型调用使用Mock；未调用真实模型、发送邮件或读取密钥。
+   原仓库依赖与锁文件一致，复用了已有安装环境。额外审计测试只放在隔离快照，不属于GitHub原仓库测试。
+
+三、实际执行结果
+
+A. 12月2日主版本后端相关回归
+   test_community_backend.py：11项通过。
+   test_layouts_v2.py：8项通过。
+   test_projects_v2.py：7项通过。
+   test_template_workbench_v2.py：14项通过、1项失败。
+   合计：41项，40通过、1失败，框架记录约28.08秒。
+   注意：41项已经包含多页7项，不应再次相加。
+
+B. 12月2日主版本原有前端检查
+   typecheck、lint、生产构建均通过；6个测试文件、26项单元测试通过。
+   这26项不覆盖本报告全部缺陷；新增高级编辑测试主要为4项历史函数测试和1项模拟API组件测试。
+
+C. 12月3日主版本定向复现
+   后端审核发布单例：1项失败，仍返回HTTP500；pytest框架耗时11.89秒。
+   额外前端组件审计：5项，4失败、1通过；Vitest框架耗时3.06秒。
+   失败4项：撤销覆盖外部字段、有图区域位置错误、刷新工作台切回旧稿、403误判只读。
+   通过1项：前端复制中断重试保持相同请求体与Idempotency-Key。
+   上述是定向复现，不能与前一天的41/26项简单相加成为独立功能覆盖总数。
+
+D. 多页历史真实渲染证据
+   12月1日0da1406的多页专项7项通过，但专项测试使用fake_render固定PNG。
+   另一次smoke_real_multipage.py确实使用bundled Chromium生成两页，并经独立pypdf打开导出的PDF；页数为2。
+   PNG预览为1080×1440像素；PDF MediaBox为1080×1440 point。两者单位不同。
+   修改其中一页后，导出返回409 PREVIEW_STALE，准确指出过期页。
+   本次未把该历史真实渲染结果写成12月3日新跑结果。
+
+四、已实际复现的业务缺陷
+
+BUG-B01　审核通过后发布模板返回500
+级别：P1；建议负责人：模板社区后端负责人。
+版本与证据：d522608；12月2日回归发现，12月3日单例再次复现。
+
+前置条件：本地测试环境已有作者、另一名审核员，以及已提交审核的私有模板草稿；Chromium可用。
+复现步骤：
+1. 作者创建草稿并提交审核。
+2. 同一作者尝试自审，正确返回403 SELF_REVIEW_FORBIDDEN。
+3. 换另一位审核员读取审核队列，并请求review-preview；真实生成1080×1440 PNG成功。
+4. 审核员提交decision=approve，携带当前expectedVersion。
+
+预期：HTTP200；生成不可变发布记录；草稿变为approved，社区列表可以读到新版本。
+实际：HTTP500，error.code=INTERNAL_ERROR；日志记录OperationalError。
+准确错误：table template_publications has 10 columns but 8 values were supplied。
+根因：初始化/迁移已增加copy_policy、publisher_display_name两列，审核发布仍执行：
+INSERT INTO template_publications VALUES (?,?,?,?,?,?,?,?)
+代码位置：backend/app/services/template_workbench.py:288。
+影响：正常审核发布的新模板无法进入社区；预置发布fixture的列表/复制测试仍可能通过。
+
+为什么专项11项通过仍漏检：test_community_backend.py的publish辅助函数直接向发布表插入测试记录，并使用b'thumbnail'占位；它没有经过真实审核发布路径。
+修复验收：使用明确列名的插入语句，正确处理新字段及默认值；新库和旧库迁移后均实际走“建稿—提交—另一人审核—发布—列表/详情—复制”。原失败单例及相关41项回归通过。
+复现命令（独立检出固定版本、安装锁定依赖和Chromium后，在backend执行）：
+python -m pytest tests/test_template_workbench_v2.py::test_only_other_reviewer_can_approve_immutable_publication -vv
+证据：backend-publish.log、backend-publish-repro.xml、publish-regression.json。
+
+BUG-E01　撤销样式会覆盖主表单后来修改的内容
+级别：P1；建议负责人：高级编辑负责人。
+验证类型：JSDOM组件测试实际复现；未把服务端自动保存的数据覆盖当作已发生事故。
+
+前置条件：已打开高级编辑器；时间字段原值为“原时间”。
+复现步骤：
+1. 在高级编辑器修改文字对齐或其他样式，使其生成历史快照。
+2. 在主表单把时间改为“后来在主表单修改的新时间”。
+3. 点击高级编辑器的撤销按钮，撤销上一步样式。
+
+预期：撤销样式；之后在主表单修改的时间保持不变。
+实际：时间恢复为“原时间”。
+测试输出：expected '原时间' to be '后来在主表单修改的新时间'。
+根因：capture把全部fields写入历史，apply时整份fields-replace；主表单外部编辑却未纳入这份历史。
+代码位置：frontend/src/components/LayoutEditor.vue:90—103；CreatePage.vue处理fields-replace。
+影响：后改的正文、时间等字段可能被旧快照覆盖；是否继续自动落库需要另做浏览器与接口联合验证。
+修复验收：外部字段更新后撤销样式不还原新内容；主表单输入框快捷键按焦点正确处理；经过保存、读取、重新确认、生成后，字段与导出保持一致。
+用例：does not overwrite newer main-form content when undoing a style edit。
+证据：frontend-audit.log、frontend-audit-repro.json、stage-editor-audit.spec.ts。
+
+BUG-E02　有图片时区域图错误使用无图布局
+级别：P2；建议负责人：高级编辑负责人。
+验证类型：JSDOM组件测试实际复现；服务端选框逻辑同时静态核对。
+
+前置条件：poster-modern-v1模板，imagePresent=true。
+复现步骤：加载排版编辑器，定位正文区域，读取其区域图位置。
+预期：使用fields.body.box，有图正文y=972；画布高1440，所以top=67.5%。
+实际：使用withoutImage.body，y=550，top=38.19444444444444%。
+根因：boxFor无条件优先withoutImage，没有判断imagePresent；服务端html_builder在有图时正确使用field.box。
+代码位置：frontend/src/components/LayoutEditor.vue:85—88；backend/app/rendering/html_builder.py:58。
+影响：编辑区域与实际成品位置不一致，拖动起点也可能不正确。
+修复验收：分别覆盖有图、无图、添加图片、移除图片四种状态；区域图、拖动后保存坐标及重新生成成品一致。
+用例：uses the image-present body box in the editor map。
+证据：frontend-audit.log、frontend-audit-repro.json、stage-editor-audit.spec.ts。
+
+BUG-C01　刷新工作台会跳回URL中的旧草稿
+级别：P2；建议负责人：模板社区前端负责人。
+验证类型：12月1日39e054b发现，12月3日在d522608组件中再次复现。
+
+复现步骤：
+1. 从社区复制后进入/templates-workbench?draftId=draft-a，打开“草稿甲”。
+2. 从左侧草稿列表切换到“草稿乙”。
+3. 点击“刷新列表”。
+
+预期：仍停留在草稿乙，当前选中草稿与URL保持一致。
+实际：重新打开草稿甲；断言expected '草稿甲' to be '草稿乙'失败。
+根因：load读取旧route.query.draftId，openDraft未同步URL，也没有监听query变化。
+代码位置：frontend/src/pages/TemplateWorkbenchPage.vue:99—109。
+影响：用户可能在刷新后进入非预期模板；本用例没有证明未保存内容丢失。
+修复验收：切稿、刷新列表、带draftId直接进入、query-only导航均打开正确草稿；有未保存修改时按既定规则保护。
+用例：keeps the selected draft after refreshing the workbench list。
+证据：frontend-audit.log、frontend-audit-repro.json、community-audit.spec.ts。
+
+BUG-C02　账号停用403被误归为发布者只读
+级别：P2；建议负责人：模板社区前端负责人。
+验证类型：组件模拟身份接口返回403 ACCOUNT_BANNED，实际复现界面错误状态。
+
+复现步骤：
+1. 打开copyPolicy=members的模板详情。
+2. 模拟workspace.me返回403 ACCOUNT_BANNED，消息“账号已停用”。
+3. 点击“复制到我的工作台”。
+
+预期：说明账号停用原因，保留模板原始复制策略，不错误宣称发布者禁止复制。
+实际：页面同时显示“账号已停用”和“发布者仅开放浏览”，并移除复制按钮。
+根因：同一try/catch覆盖身份检查与复制请求，任何403都把copyPolicy改成view_only。
+代码位置：frontend/src/pages/CommunityPage.vue:108、125。
+影响：错误原因混淆并形成错误只读状态；本报告未发现由此造成越权。
+修复验收：分别覆盖匿名/过期401、ACCOUNT_BANNED、COPY_FORBIDDEN和其他403；只有真实复制策略禁止复制时显示发布者只读。
+用例：does not reinterpret an account ban as a publisher view-only policy。
+证据：frontend-audit.log、frontend-audit-repro.json、community-audit.spec.ts。
+
+五、静态审查问题与待执行的复验步骤
+
+以下4项已有代码依据，但没有本报告中的完整浏览器故障复现结果，不计入上述5项已实测缺陷。
+
+STATIC-M01　多页预览坏图标记未随新预览清除
+负责人：多页前端负责人；级别：P2。
+位置：frontend/src/pages/ProjectPage.vue:27—31。
+代码观察：图片失败按page.id写入broken；新previewAssetId产生后未清除该页标记，相关图片继续隐藏。
+建议复现：已有生成页→仅阻断一次该预览图片请求→恢复网络→重新生成新预览或切页后返回。
+预期与通过标准：新预览可以正常显示；失败时提供明确提示与图片重试入口，重试不要求刷新整个应用。
+当前结论：静态确认恢复逻辑缺口，浏览器实际表现待复验。
+
+STATIC-M02　一次状态轮询失败后可能静默停更
+负责人：多页前端负责人；级别：P2。
+位置：frontend/src/composables/useProject.ts:148—165，refresh:68—75。
+代码观察：轮询异常后退出；refresh清空错误并读取详情，但未在仍有生成任务时恢复轮询。
+建议复现：让项目保持生成中→一次/status请求返回503或网络失败→恢复网络，详情请求成功但任务尚未完成。
+预期与通过标准：自动有限重试，或保留明确错误并提供能恢复轮询的操作；完成后预览、进度和PDF按钮同步更新。
+当前结论：静态确认异常恢复缺口，不能把它写成已测网络故障。
+
+STATIC-M03　项目列表失败被当成空结果
+负责人：多页前端负责人；级别：P2。
+位置：frontend/src/pages/HistoryPage.vue:36—37。
+代码观察：项目列表请求失败直接将projectItems清空，没有独立错误及重试提示。
+建议复现：准备已有多页项目，打开“我的作品”时使项目列表请求返回500，而普通作品列表正常。
+预期与通过标准：显示项目列表加载失败与重试；恢复后原项目仍可见，不把网络错误解释为没有作品。
+当前结论：静态确认错误状态缺失，浏览器待复验。
+
+STATIC-C03　社区缩略图与详情图片失败无恢复入口
+负责人：模板社区前端负责人；级别：P2。
+位置：frontend/src/pages/CommunityPage.vue:174、196。
+代码观察：两个img缺少错误处理和重试入口。
+建议复现：只让缩略图接口一次返回404/503，列表和详情JSON均正常，再恢复图片接口。
+预期与通过标准：显示中文错误或明确占位；图片可重试且不破坏原筛选、分页、详情选择状态。
+当前结论：静态确认界面恢复缺口，尚无浏览器截图证据。
+
+六、交付校验与待验证项
+
+DELIVERY-01　PUBLICATION快照哈希未同步
+主版本12月2日执行python scripts/check_snapshot.py返回exit1，15个已记录文件与当前源码不同。
+这表示导出/来源追溯记录滞后，不等同于运行时业务损坏，也不能据此声称所有CI都失败。
+通过标准：按维护流程更新当前导出记录和变更说明，保留来源追溯，校验脚本通过。
+
+未覆盖或证据不足：
+1. 本地模型真实调用、质量和性能：仓库缺完整输入/缺失信息/超时等真实联调结果。记录为待验证，不记作已跑失败。
+2. 多页和社区的完整浏览器E2E、实际指针拖动、快捷键焦点、跨浏览器与手机流量：本报告未全部执行。
+3. 并发容量、服务重启、异地恢复：不使用本报告推导已通过。
+4. 本报告不检查公网部署版本，不读取密钥，不调用付费或真实模型，不发送邮件。
+5. 存在Starlette/TestClient弃用警告；它不是本次发布500的原因，依赖维护需单独处理。
+
+七、已补齐的历史缺口
+
+12月1日旧版本39e054b的“筛选不生效、缺署名/复制策略、复制未实现服务端幂等”已由PR4补代码，并由d522608的11项社区专项覆盖通过。
+因此不把这些旧接口缺口继续列为当前失败项。新增发布500是另一条链路的回归。
+前端中断复制重试保持相同请求体和幂等键，本次组件审计也通过；该组件结果不单独证明真实服务端幂等。
+
+八、修复顺序与关闭标准
+
+第一优先：模板社区后端负责人修BUG-B01，高级编辑负责人修BUG-E01，分别保住发布核心链路和用户最新输入。
+第二优先：高级编辑负责人修BUG-E02，模板社区前端负责人修BUG-C01/C02，多页前端负责人验证并修多页恢复问题。
+随后补社区图片失败恢复、统一报告和快照记录；本地模型负责人补真实模型交接与联调证据。
+
+每个问题关闭时需：
+1. 记录修复提交SHA和MR，说明根因与受影响范围。
+2. 在修复版本运行原失败用例及新增回归，保存命令、实际输出和报告。
+3. 发布链路至少复跑相关41项；前端原26项和本次5项组件审计应通过。
+4. 将静态问题补为可执行用例或实际浏览器故障复现，并验证恢复。
+5. 由未参与该项实现的真实组员独立复验并签认，更新问题状态。AI子代理审查不替代成员独立验收。
+
+九、证据包索引与复跑说明
+
+reports/backend-feature-tests_20261202.xml：41项历史相关回归。
+reports/frontend-audit-repro_20261203.json：本日5项组件审计。
+reports/backend-publish-repro_20261203.xml：本日发布单例。
+logs/backend-publish_20261203.log、logs/frontend-audit_20261203.log：本日完整输出。
+reports/publish-regression.json：实际表结构与INSERT不匹配的只读诊断。
+reports/reproduction-summary.json：本日命令、运行目录、实际环境与计时。
+tests/frontend/stage-editor-audit.spec.ts、community-audit.spec.ts：额外审计用例。
+reports/real-smoke-summary_20261201.json、samples/two-pages_20261201.pdf：历史真实多页PDF证据。
+
+在独立检出的固定版本副本中，按锁文件安装依赖、准备Chromium，并将两份额外用例放到frontend/tests下。
+前端复现命令：
+npm run test:unit -- --run tests/stage-editor-audit.spec.ts tests/community-audit.spec.ts
+
+后端相关回归命令（backend目录）：
+python -m pytest tests/test_community_backend.py tests/test_template_workbench_v2.py tests/test_layouts_v2.py tests/test_projects_v2.py -q
+
+本报告不含生产数据库、.env、node_modules或个人密钥。报告反映已执行的检查与明确标注的静态分析，不作为课程贡献点或独立成员验收的自动证明。

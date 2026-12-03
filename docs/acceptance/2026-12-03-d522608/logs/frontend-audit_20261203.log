@@ -1,0 +1,85 @@
+
+ RUN  v2.1.9 C:/workspace/yijianchengyi-demo/tmp/stage-progress-audit-20261202-e0c84217/source/frontend
+
+ × tests/stage-editor-audit.spec.ts > additional stage audit regressions; not repository original tests > uses the image-present body box in the editor map
+   → expected '38.19444444444444%' to be '67.5%' // Object.is equality
+ × tests/stage-editor-audit.spec.ts > additional stage audit regressions; not repository original tests > does not overwrite newer main-form content when undoing a style edit
+   → expected '原时间' to be '后来在主表单修改的新时间' // Object.is equality
+ × tests/community-audit.spec.ts > additional audit regressions; not part of repository test suite > keeps the selected draft after refreshing the workbench list
+   → expected '草稿甲' to be '草稿乙' // Object.is equality
+ × tests/community-audit.spec.ts > additional audit regressions; not part of repository test suite > does not reinterpret an account ban as a publisher view-only policy
+   → expected '模板社区浏览已发布的模板，查看来源，或复制到自己的模板工作台。搜索模板作品…' not to contain '发布者仅开放浏览'
+ ✓ tests/community-audit.spec.ts > additional audit regressions; not part of repository test suite > preserves request body and idempotency key when retrying an interrupted copy
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 4 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/community-audit.spec.ts > additional audit regressions; not part of repository test suite > keeps the selected draft after refreshing the workbench list
+AssertionError: expected '草稿甲' to be '草稿乙' // Object.is equality
+
+Expected: "草稿乙"
+Received: "草稿甲"
+
+ ❯ tests/community-audit.spec.ts:76:62
+     74|     expect(wrapper.get('.workbench-editor-title h2').text()).toBe('草…
+     75|     await click(wrapper, '刷新列表')
+     76|     expect(wrapper.get('.workbench-editor-title h2').text()).toBe('草…
+       |                                                              ^
+     77|   })
+     78| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/4]⎯
+
+ FAIL  tests/community-audit.spec.ts > additional audit regressions; not part of repository test suite > does not reinterpret an account ban as a publisher view-only policy
+AssertionError: expected '模板社区浏览已发布的模板，查看来源，或复制到自己的模板工作台。搜索模板作品…' not to contain '发布者仅开放浏览'
+
+Expected: "发布者仅开放浏览"
+Received: "模板社区浏览已发布的模板，查看来源，或复制到自己的模板工作台。搜索模板作品类型 全部类型海报公众号配图设计风格 全部风格清新不对称活泼典雅现代复古查找模板共 1 张模板社区模板海报 · 清新发布者社区模板发布者发布者发布版本v1类型和风格海报 · 清新发布者仅开放浏览。账号已停用返回列表"
+
+ ❯ tests/community-audit.spec.ts:86:32
+     84|     await click(wrapper, '复制到我的工作台')
+     85|     expect(wrapper.text()).toContain('账号已停用')
+     86|     expect(wrapper.text()).not.toContain('发布者仅开放浏览')
+       |                                ^
+     87|     expect(community.copy).not.toHaveBeenCalled()
+     88|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/4]⎯
+
+ FAIL  tests/stage-editor-audit.spec.ts > additional stage audit regressions; not repository original tests > uses the image-present body box in the editor map
+AssertionError: expected '38.19444444444444%' to be '67.5%' // Object.is equality
+
+Expected: "67.5%"
+Received: "38.19444444444444%"
+
+ ❯ tests/stage-editor-audit.spec.ts:37:53
+     35|     const body = wrapper.findAll('.layout-map-field').find(button => b…
+     36|     const expected = template.fields.body.box.y / template.canvas.heig…
+     37|     expect((body.element as HTMLElement).style.top).toBe(expected)
+       |                                                     ^
+     38|   })
+     39|   it('does not overwrite newer main-form content when undoing a style …
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/4]⎯
+
+ FAIL  tests/stage-editor-audit.spec.ts > additional stage audit regressions; not repository original tests > does not overwrite newer main-form content when undoing a style edit
+AssertionError: expected '原时间' to be '后来在主表单修改的新时间' // Object.is equality
+
+Expected: "后来在主表单修改的新时间"
+Received: "原时间"
+
+ ❯ tests/stage-editor-audit.spec.ts:48:28
+     46|     await flushPromises()
+     47|     await wrapper.get('button[title^="撤销"]').trigger('click')
+     48|     expect(vm.fields.time).toBe('后来在主表单修改的新时间')
+       |                            ^
+     49|   })
+     50| })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/4]⎯
+
+ Test Files  2 failed (2)
+      Tests  4 failed | 1 passed (5)
+   Start at  15:25:36
+   Duration  3.06s (transform 927ms, setup 0ms, collect 1.26s, tests 157ms, environment 3.49s, prepare 660ms)
+
+JSON report written to C:/workspace/yijianchengyi-demo/tmp/acceptance-defects-report-20261203-8f1d2c74/frontend-audit-repro.json

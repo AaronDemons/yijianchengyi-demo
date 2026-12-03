@@ -1,0 +1,55 @@
+{
+  "reportDate": "2026-12-03",
+  "sourceCommit": "d522608943f1ccdd28e08ba15ec126dd8594e70e",
+  "python": "3.12.16 (main, Nov 11 2026, 00:20:04) [MSC v.1944 64 bit (AMD64)]",
+  "node": "v26.13.1",
+  "packages": {
+    "pytest": "9.2.0",
+    "fastapi": "0.162.0",
+    "starlette": "1.10.0",
+    "httpx": "0.28.1",
+    "pydantic": "2.14.1",
+    "Pillow": "13.0.0",
+    "playwright": "1.64.1"
+  },
+  "runs": [
+    {
+      "name": "backend-publish",
+      "command": [
+        "C:/workspace\\yijianchengyi-demo\\backend\\.venv\\Scripts\\python.exe",
+        "-m",
+        "pytest",
+        "tests/test_template_workbench_v2.py::test_only_other_reviewer_can_approve_immutable_publication",
+        "-vv",
+        "--basetemp",
+        "C:/workspace\\yijianchengyi-demo\\tmp\\acceptance-defects-report-20261203-8f1d2c74\\pytest-publish",
+        "--junitxml",
+        "C:/workspace\\yijianchengyi-demo\\tmp\\acceptance-defects-report-20261203-8f1d2c74\\backend-publish-repro.xml"
+      ],
+      "cwd": "C:/workspace\\yijianchengyi-demo\\tmp\\stage-progress-audit-20261202-e0c84217\\source\\backend",
+      "exitCode": 1,
+      "startedAt": "2026-12-03T15:25:33.986430+08:00",
+      "elapsedSeconds": 13.21,
+      "log": "C:/workspace\\yijianchengyi-demo\\tmp\\acceptance-defects-report-20261203-8f1d2c74\\backend-publish.log"
+    },
+    {
+      "name": "frontend-audit",
+      "command": [
+        "C:\\Program Files\\nodejs\\node.EXE",
+        "C:/workspace\\yijianchengyi-demo\\tmp\\stage-progress-audit-20261202-e0c84217\\source\\frontend\\node_modules\\vitest\\vitest.mjs",
+        "run",
+        "tests/stage-editor-audit.spec.ts",
+        "tests/community-audit.spec.ts",
+        "--reporter=verbose",
+        "--reporter=json",
+        "--outputFile=C:/workspace\\yijianchengyi-demo\\tmp\\acceptance-defects-report-20261203-8f1d2c74\\frontend-audit-repro.json"
+      ],
+      "cwd": "C:/workspace\\yijianchengyi-demo\\tmp\\stage-progress-audit-20261202-e0c84217\\source\\frontend",
+      "exitCode": 1,
+      "startedAt": "2026-12-03T15:25:33.986430+08:00",
+      "elapsedSeconds": 5.921,
+      "log": "C:/workspace\\yijianchengyi-demo\\tmp\\acceptance-defects-report-20261203-8f1d2c74\\frontend-audit.log"
+    }
+  ],
+  "scope": "Only isolated local fixtures and component mocks; no public application, real LLM or email"
+}
