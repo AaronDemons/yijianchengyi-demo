@@ -87,6 +87,60 @@ def copy(client, source_id, name="我的副本", key=None):
     )
 
 
+def create_builtin_draft(client, name="我的模板草稿"):
+    response = client.post(
+        "/api/v2/template-drafts",
+        json={"sourceTemplateId": "poster-fresh-v1", "name": name},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def submit_draft(client, draft):
+    response = client.post(
+        f"/api/v2/template-drafts/{draft['id']}/submit",
+        json={"expectedVersion": draft["version"]},
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_review_publishes_and_full_chain_works(client, monkeypatch):
+    async def fake_render(document, fields, image_path=None):
+        return b"\x89PNG\r\n\x1a\n" + b"0" * 32
+
+    monkeypatch.setattr(workbench, "render_template", fake_render)
+    author, _ = register(client, "author@example.com", "纸上花园")
+    draft = submit_draft(client, create_builtin_draft(client))
+    reviewer, _ = register(client, "reviewer@example.com", "审核员")
+    with client.app.state.studio.db.transaction() as connection:
+        connection.execute("UPDATE accounts SET role='reviewer' WHERE id=?", (reviewer["id"],))
+    response = client.post(
+        f"/api/v2/template-drafts/{draft['id']}/review",
+        json={"expectedVersion": draft["version"], "decision": "approve", "comment": "布局可用"},
+    )
+    assert response.status_code == 200, response.text
+    published = response.json()
+    assert published["status"] == "approved"
+    publication_id = published["publicationId"]
+
+    listing = client.get("/api/v2/published-templates", params={"q": "纸上"}).json()
+    assert listing["total"] == 1
+    item = listing["items"][0]
+    assert item["id"] == publication_id
+    assert item["publisherDisplayName"] == "纸上花园"
+    assert item["copyPolicy"] == "members"
+
+    detail = client.get(f"/api/v2/published-templates/{publication_id}").json()
+    assert detail["document"]["id"] == "poster-fresh-v1"
+
+    key = str(uuid4())
+    first = copy(client, publication_id, name="我的副本", key=key)
+    assert first.status_code == 201, first.text
+    again = copy(client, publication_id, name="我的副本", key=key)
+    assert again.status_code == 200 and again.json()["id"] == first.json()["id"]
+
+
 def test_list_filters_visible_publications_and_counts_the_filtered_set(client):
     author, _ = register(client, "author@example.com", "纸上花园")
     reviewer, _ = register(client, "reviewer@example.com", "审核员")
@@ -280,6 +334,10 @@ def test_initialize_migrates_existing_publications(tmp_path):
             row["name"] for row in connection.execute("PRAGMA table_info(template_publications)")
         }
         assert {"copy_policy", "publisher_display_name"} <= columns
+        draft_columns = {
+            row["name"] for row in connection.execute("PRAGMA table_info(template_drafts)")
+        }
+        assert "copy_policy" in draft_columns
         row = workbench.published_row(database, "draft-old-v1")
         assert row["copy_policy"] == "members"
         assert row["publisher_display_name"] == "旧作者"
