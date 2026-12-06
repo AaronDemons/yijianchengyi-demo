@@ -39,6 +39,8 @@ def initialize(database):
                 source_template_id TEXT NOT NULL, document_json TEXT NOT NULL,
                 grid_json TEXT, review_comment TEXT NOT NULL DEFAULT '',
                 reviewer_account_id TEXT REFERENCES accounts(id),
+                copy_policy TEXT NOT NULL DEFAULT 'members'
+                    CHECK(copy_policy IN ('members','view_only')),
                 publication_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
             );
             CREATE INDEX IF NOT EXISTS template_drafts_owner ON template_drafts(owner_id);
@@ -79,6 +81,14 @@ def initialize(database):
             connection.execute(
                 "ALTER TABLE template_publications ADD COLUMN publisher_display_name TEXT"
                 " NOT NULL DEFAULT ''"
+            )
+        draft_columns = {
+            row["name"] for row in connection.execute("PRAGMA table_info(template_drafts)")
+        }
+        if "copy_policy" not in draft_columns:
+            connection.execute(
+                "ALTER TABLE template_drafts ADD COLUMN copy_policy TEXT NOT NULL"
+                " DEFAULT 'members' CHECK(copy_policy IN ('members','view_only'))"
             )
 
 
@@ -284,10 +294,16 @@ async def review(service, current, identifier, expected_version, decision, comme
         account, row = reviewable(connection, current, identifier, expected_version)
         publication = f"draft-{identifier}-v{expected_version}" if decision == "approve" else None
         if publication is not None:
+            publisher = connection.execute(
+                "SELECT nickname FROM accounts WHERE id=?", (row["author_account_id"],)
+            ).fetchone()
             connection.execute(
-                "INSERT INTO template_publications VALUES (?,?,?,?,?,?,?,?)",
+                "INSERT INTO template_publications(id,draft_id,draft_version,document_json,"
+                "thumbnail_png,author_account_id,reviewer_account_id,published_at,"
+                "copy_policy,publisher_display_name) VALUES (?,?,?,?,?,?,?,?,?,?)",
                 (publication, identifier, expected_version, row["document_json"], thumbnail,
-                 row["author_account_id"], account["id"], now()),
+                 row["author_account_id"], account["id"], now(), row["copy_policy"],
+                 publisher["nickname"] if publisher else ""),
             )
         connection.execute(
             "UPDATE template_drafts SET status=?,version=version+1,review_comment=?,"
