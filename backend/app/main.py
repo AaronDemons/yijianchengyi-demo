@@ -108,6 +108,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @application.get("/history", include_in_schema=False)
     @application.get("/account", include_in_schema=False)
     @application.get("/materials", include_in_schema=False)
+    @application.get("/community", include_in_schema=False)
     @application.get("/templates-workbench", include_in_schema=False)
     @application.get("/create/{frontend_path}", include_in_schema=False)
     @application.get("/assets/{frontend_path:path}", include_in_schema=False)
