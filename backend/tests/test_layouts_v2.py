@@ -8,6 +8,8 @@ from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.main import create_app
+from app.rendering.html_builder import build_html
+from app.services.templates import FIELD_KEYS
 
 
 @pytest.fixture
@@ -39,6 +41,41 @@ def test_layout_edits_increment_revision_invalidate_and_copy(client):
     assert client.patch(path, json={"expectedRevision": task["revision"], "reset": True}).status_code == 409
     reset = client.patch(path, json={"expectedRevision": edited["task"]["revision"], "reset": True}).json()
     assert not reset["customized"] and reset["document"] == original["document"]
+
+
+def test_saved_layout_is_the_document_used_by_server_rendering(client):
+    task = create(client)
+    path = f"/api/v2/tasks/{task['id']}/layout"
+    response = client.patch(path, json={
+        "expectedRevision": task["revision"],
+        "fields": {
+            "title": {
+                "fontSize": 64,
+                "fontWeight": 700,
+                "color": "#123456",
+                "align": "center",
+                "box": {"x": 140, "y": 300, "width": 600, "height": 160},
+            },
+        },
+        "imageSlot": {
+            "fit": "contain",
+            "box": {"x": 120, "y": 420, "width": 800, "height": 300},
+        },
+    })
+    assert response.status_code == 200, response.text
+    edited = response.json()
+    assert edited["task"]["previewAssetId"] is None
+    assert edited["task"]["previewRevision"] is None
+
+    fields = dict.fromkeys(FIELD_KEYS, "")
+    fields.update(title="版面测试", body="正文")
+    html = build_html(edited["document"], fields, image_png=b"image")
+    assert "left:120px;top:420px;width:800px;height:300px;" in html
+    assert (
+        "left:140px;top:300px;width:600px;height:160px;"
+        "color:#123456;font-size:64px;font-weight:700;line-height:1.5;text-align:center;"
+    ) in html
+    assert edited["document"]["imageSlot"]["fit"] == "contain"
 
 
 @pytest.mark.parametrize("fields", [

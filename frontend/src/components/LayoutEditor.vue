@@ -13,8 +13,8 @@ import {
 } from '../composables/layoutHistory'
 
 interface LayoutSnapshot {
-  document: Template
-  fields: Fields
+  document?: Template
+  fieldValues?: Partial<Fields>
 }
 
 interface DragState {
@@ -43,7 +43,6 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   saved: [result: LayoutResult]
   'field-change': [key: FieldKey, value: string]
-  'fields-replace': [fields: Fields]
 }>()
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
@@ -84,12 +83,30 @@ const historyDisabled = computed(() => loading.value || saving.value || props.bu
 
 function boxFor(key: FieldKey): LayoutBox {
   if (!document.value) return { x: 0, y: 0, width: 1, height: 1 }
-  return document.value.withoutImage[key] || document.value.fields[key].box
+  return props.imagePresent
+    ? document.value.fields[key].box
+    : document.value.withoutImage[key] || document.value.fields[key].box
 }
 
-function capture(): LayoutSnapshot | null {
+function captureDocument(): LayoutSnapshot | null {
   if (!document.value) return null
-  return { document: clone(document.value), fields: { ...props.fields } }
+  return { document: clone(document.value) }
+}
+
+function captureText(key: FieldKey): LayoutSnapshot {
+  return { fieldValues: { [key]: props.fields[key] } }
+}
+
+function captureCurrent(entry: LayoutSnapshot): LayoutSnapshot {
+  const snapshot: LayoutSnapshot = {}
+  if (entry.document && document.value) snapshot.document = clone(document.value)
+  if (entry.fieldValues) {
+    snapshot.fieldValues = {}
+    for (const key of Object.keys(entry.fieldValues) as FieldKey[]) {
+      snapshot.fieldValues[key] = props.fields[key]
+    }
+  }
+  return snapshot
 }
 
 function record(before: LayoutSnapshot) {
@@ -99,8 +116,10 @@ function record(before: LayoutSnapshot) {
 }
 
 function apply(snapshot: LayoutSnapshot) {
-  document.value = clone(snapshot.document)
-  emit('fields-replace', { ...snapshot.fields })
+  if (snapshot.document) document.value = clone(snapshot.document)
+  for (const [key, value] of Object.entries(snapshot.fieldValues || {}) as [FieldKey, string][]) {
+    emit('field-change', key, value)
+  }
 }
 
 function selectObject(key: FieldKey | 'image') {
@@ -118,8 +137,7 @@ function updateText(event: Event) {
   const key = selected.value
   const value = limitText((event.target as HTMLTextAreaElement).value)
   if (value === props.fields[key]) return
-  const snapshot = capture()
-  if (!snapshot) return
+  const snapshot = captureText(key)
   emit('field-change', key, value)
   record(snapshot)
 }
@@ -129,7 +147,7 @@ function setFontSize(event: Event) {
   if (!field) return
   const value = Math.min(200, Math.max(12, Math.round(Number((event.target as HTMLInputElement).value))))
   if (!Number.isFinite(value) || value === field.fontSize) return
-  const snapshot = capture()
+  const snapshot = captureDocument()
   if (!snapshot) return
   field.fontSize = value
   if (field.minFontSize > value) field.minFontSize = value
@@ -141,7 +159,7 @@ function setMinFontSize(event: Event) {
   if (!field) return
   const value = Math.min(field.fontSize, Math.max(12, Math.round(Number((event.target as HTMLInputElement).value))))
   if (!Number.isFinite(value) || value === field.minFontSize) return
-  const snapshot = capture()
+  const snapshot = captureDocument()
   if (!snapshot) return
   field.minFontSize = value
   record(snapshot)
@@ -150,7 +168,7 @@ function setMinFontSize(event: Event) {
 function setFontWeight(weight: 400 | 700) {
   const field = currentField.value
   if (!field || field.fontWeight === weight) return
-  const snapshot = capture()
+  const snapshot = captureDocument()
   if (!snapshot) return
   field.fontWeight = weight
   record(snapshot)
@@ -161,7 +179,7 @@ function setColor(event: Event) {
   if (!field) return
   const value = (event.target as HTMLInputElement).value
   if (!/^#[0-9a-fA-F]{6}$/.test(value) || value === field.color) return
-  const snapshot = capture()
+  const snapshot = captureDocument()
   if (!snapshot) return
   field.color = value.toLowerCase()
   record(snapshot)
@@ -170,7 +188,7 @@ function setColor(event: Event) {
 function setAlign(align: 'left' | 'center' | 'right') {
   const field = currentField.value
   if (!field || field.align === align) return
-  const snapshot = capture()
+  const snapshot = captureDocument()
   if (!snapshot) return
   field.align = align
   record(snapshot)
@@ -188,7 +206,7 @@ function updateBox(key: keyof LayoutBox, event: Event) {
   const value = Number((event.target as HTMLInputElement).value)
   const next = constrainBox(activeBox.value, document.value.canvas, key, value)
   if (next[key] === activeBox.value[key]) return
-  const snapshot = capture()
+  const snapshot = captureDocument()
   if (!snapshot) return
   if (selected.value === 'image') document.value.imageSlot.box = next
   else applyActiveBox(next)
@@ -199,7 +217,7 @@ function setImageFit(event: Event) {
   if (!document.value) return
   const value = (event.target as HTMLSelectElement).value as 'cover' | 'contain'
   if (value === document.value.imageSlot.fit) return
-  const snapshot = capture()
+  const snapshot = captureDocument()
   if (!snapshot) return
   document.value.imageSlot.fit = value
   record(snapshot)
@@ -209,7 +227,7 @@ function startDrag(event: PointerEvent, key: FieldKey | 'image') {
   if (historyDisabled.value || event.button !== 0 || !document.value) return
   event.preventDefault()
   selectObject(key)
-  const snapshot = capture()
+  const snapshot = captureDocument()
   if (!snapshot) return
   drag.value = {
     key,
@@ -253,8 +271,9 @@ function endDrag() {
 
 function undo() {
   if (historyDisabled.value) return
-  const current = capture()
-  if (!current) return
+  const entry = past.value[past.value.length - 1]
+  if (!entry) return
+  const current = captureCurrent(entry)
   const result = undoHistory(past.value, future.value, current)
   if (!result) return
   past.value = result.past
@@ -265,8 +284,9 @@ function undo() {
 
 function redo() {
   if (historyDisabled.value) return
-  const current = capture()
-  if (!current) return
+  const entry = future.value[0]
+  if (!entry) return
+  const current = captureCurrent(entry)
   const result = redoHistory(past.value, future.value, current)
   if (!result) return
   past.value = result.past
@@ -276,7 +296,13 @@ function redo() {
 }
 
 function onKeydown(event: KeyboardEvent) {
-  if (!editorElement.value?.open || historyDisabled.value || !(event.ctrlKey || event.metaKey)) return
+  if (
+    !editorElement.value?.open ||
+    historyDisabled.value ||
+    !(event.ctrlKey || event.metaKey) ||
+    !(event.target instanceof Node) ||
+    !editorElement.value.contains(event.target)
+  ) return
   const key = event.key.toLowerCase()
   if (key === 'z') {
     event.preventDefault()
