@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { api, ApiError, ensureSession, errorText } from '../api/client'
 import { fieldKeys, fieldLabels } from '../api/types'
 import type { FieldKey, Fields, Template, TemplateSummary } from '../api/types'
@@ -11,6 +11,7 @@ import type { Grid, GridTarget, Publication, TemplateDraft } from '../api/workbe
 
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 const route = useRoute()
+const router = useRouter()
 const sources = ref<TemplateSummary[]>([])
 const drafts = ref<TemplateDraft[]>([])
 const publications = ref<Publication[]>([])
@@ -97,18 +98,29 @@ async function load() {
     if (!sources.value.some(item => item.id === sourceId.value)) sourceId.value = sources.value[0]?.id || ''
     queue.value = reviewer.value ? (await workbench.queue()).items : []
     const draftId = route.query.draftId
-    if (typeof draftId === 'string' && draftId && !dirty.value && active.value?.id !== draftId) {
+    if (typeof draftId === 'string' && draftId && !active.value) {
       await openDraft(draftId)
     }
   } catch (cause) { fail(cause) }
   finally { loading.value = false }
 }
 async function create() {
-  await action('create', async () => { accept(await workbench.create(sourceId.value, newName.value.trim())); message.value = '已创建私有草稿，可开始修改。' })
+  await action('create', async () => {
+    const draft = await workbench.create(sourceId.value, newName.value.trim())
+    activateDraft(draft)
+    message.value = '已创建私有草稿，可开始修改。'
+  })
+}
+function activateDraft(draft: TemplateDraft) {
+  accept(draft)
+  assetId.value = ''
+  if (route.query.draftId !== draft.id) {
+    void router.replace({ query: { ...route.query, draftId: draft.id } })
+  }
 }
 async function openDraft(id: string) {
   if (dirty.value) return
-  await action('open', async () => { accept(await workbench.draft(id)); assetId.value = '' })
+  await action('open', async () => { activateDraft(await workbench.draft(id)) })
 }
 async function saveDraft() {
   if (!active.value || !edited.value) return null

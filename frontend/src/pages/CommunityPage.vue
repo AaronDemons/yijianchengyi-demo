@@ -122,7 +122,9 @@ async function copy() {
       loginRequired.value = true
     } else {
       copyError.value = errorText(cause)
-      if (cause instanceof ApiError && cause.status === 403) detail.value = { ...item, copyPolicy: 'view_only' }
+      if (cause instanceof ApiError && cause.status === 403 && cause.code === 'COPY_FORBIDDEN') {
+        detail.value = { ...item, copyPolicy: 'view_only' }
+      }
     }
   } finally {
     copying.value = false
