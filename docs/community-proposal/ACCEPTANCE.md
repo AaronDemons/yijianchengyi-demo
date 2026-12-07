@@ -19,6 +19,7 @@
 | 事项 | 当前证据与后续动作 |
 | --- | --- |
 | 草稿切换 | 从复制链接打开草稿甲，再选草稿乙并刷新列表，编辑器和 URL 均指向草稿乙；首次加载失败可以重试。 |
+| 页面直达 | 本地构建版直接访问 `/community` 返回页面；复制后刷新工作台链接可重新打开同一草稿。 |
 | 403 分类 | `ACCOUNT_BANNED` 显示账号停用信息。只有 `COPY_FORBIDDEN` 将当前模板显示为仅浏览。复制重试保留请求体和幂等键。 |
 | 社区前端独立复验 | 在修复 PR 当前提交复跑社区前端测试，并核对草稿刷新和两种 403 的界面。 |
 | 统一版本 | 合入后记录统一提交 SHA，部署后核对测试环境使用同一版本。真实模型回归需使用已集成的 Provider 版本单独记录。 |
@@ -26,3 +27,12 @@
 | 学校 GitLab | 本次网络连接中断。恢复连接后核对共享分支、社区提案及 CI 当前状态，再按项目规则更新。M26 启动前核实 M08、M22、M23 是否已验收。 |
 
 前端运行方式见[联调说明](INTEGRATION.md)。本地执行 `npm run lint`、`npm run test:unit -- --run`、`npm run build` 均通过，单元测试共 31 项，其中社区与工作台回归 5 项。
+
+在 `backend` 目录执行下列命令，本地 13 项通过。真实渲染使用本机 Edge，文本模型为 Mock。
+
+```powershell
+$env:YCY_BROWSER_CHANNEL = 'msedge'
+uv run --frozen python -B -m pytest -q tests/test_community_backend.py tests/test_template_workbench_v2.py::test_only_other_reviewer_can_approve_immutable_publication
+```
+
+另用本机 Edge、构建后的前端、实际 HTTP 服务及隔离 SQLite 复验。以两个测试账号完成审核发布，直接访问社区页，按署名和类型筛选，从详情复制并在工作台刷新。首次复制返回 201，同键重试返回 200 和相同草稿 ID，另一账号读取草稿返回 404。复验可按相同步骤使用[联调说明](INTEGRATION.md)启动本地 Demo。部署环境及真实模型由集成人员在统一版本另行复验。
