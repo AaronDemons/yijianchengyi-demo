@@ -109,8 +109,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @application.get("/account", include_in_schema=False)
     @application.get("/materials", include_in_schema=False)
     @application.get("/community", include_in_schema=False)
+    @application.get("/notifications", include_in_schema=False)
     @application.get("/templates-workbench", include_in_schema=False)
     @application.get("/create/{frontend_path}", include_in_schema=False)
+    @application.get("/projects/{project_id}", include_in_schema=False)
+    @application.get("/projects/{project_id}/pages/{task_id}", include_in_schema=False)
     @application.get("/assets/{frontend_path:path}", include_in_schema=False)
     async def frontend(request: Request, frontend_path: str = ""):
         from app.errors import ApiError
