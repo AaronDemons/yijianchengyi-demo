@@ -6,7 +6,7 @@ import MaterialPicker from '../components/MaterialPicker.vue'
 import LayoutEditor from '../components/LayoutEditor.vue'
 import { useCreator } from '../composables/useCreator'
 import { fieldKeys, fieldLabels, styleLabels } from '../api/types'
-import type { FieldKey, Fields } from '../api/types'
+import type { FieldKey } from '../api/types'
 import type { LayoutResult } from '../api/extensions'
 import { useServiceStore } from '../stores/service'
 const c = useCreator()
@@ -25,7 +25,6 @@ watch(previewUrl, () => { previewFailed.value = false; zoomOpen.value = false })
 const analysisValid = computed(() => !!task.value?.analysis && !dirty.value)
 const imageUrl = computed(() => draft.assetIds[0] ? `/api/assets/${draft.assetIds[0]}/file` : '')
 function updateLayoutField(key: FieldKey, value: string) { draft.fields[key] = value }
-function replaceLayoutFields(fields: Fields) { Object.assign(draft.fields, fields) }
 function layoutSaved(result: LayoutResult) { previewFailed.value = false; c.applyLayout(result) }
 </script>
 <template>
@@ -90,7 +89,6 @@ function layoutSaved(result: LayoutResult) { previewFailed.value = false; c.appl
           :flush="c.prepareLayout"
           @saved="layoutSaved"
           @field-change="updateLayoutField"
-          @fields-replace="replaceLayoutFields"
         />
       </aside>
     </div>

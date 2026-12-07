@@ -165,6 +165,19 @@ def test_no_preview_requires_confirmed_current_preview(rendered):
     assert response.json()["error"]["code"] == "PREVIEW_STALE"
 
 
+def test_layout_edit_invalidates_export_revision(rendered):
+    client, task = rendered
+    response = client.patch(
+        f"/api/v2/tasks/{task['id']}/layout",
+        json={"expectedRevision": task["revision"], "fields": {"title": {"align": "center"}}},
+    )
+    assert response.status_code == 200, response.text
+    edited = response.json()["task"]
+    assert edited["previewAssetId"] is None
+    assert download(client, edited, revision=task["revision"]).json()["error"]["code"] == "REVISION_CONFLICT"
+    assert download(client, edited).json()["error"]["code"] == "PREVIEW_STALE"
+
+
 def test_transparent_source_flattens_with_declared_background_and_failure_is_safe(tmp_path):
     source = tmp_path / "preview.png"
     Image.new("RGBA", (20, 10), (255, 0, 0, 0)).save(source)

@@ -1,4 +1,4 @@
-import { defineComponent, reactive } from 'vue'
+import { defineComponent, nextTick, reactive, ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../src/api/client'
@@ -30,16 +30,19 @@ const task = {
   revision: 1,
 } as Task
 
-function mountEditor() {
+function mountEditor(imagePresent = false) {
   const Harness = defineComponent({
     components: { LayoutEditor },
     setup() {
       const fields = reactive<Fields>({ ...originalFields })
+      const hasImage = ref(imagePresent)
       return {
         fields,
         task,
+        hasImage,
+        setImagePresent(value: boolean) { hasImage.value = value },
         setField(key: FieldKey, value: string) { fields[key] = value },
-        replaceFields(next: Fields) { Object.assign(fields, next) },
+        setMainTime(event: Event) { fields.time = (event.target as HTMLInputElement).value },
         flush: async () => task,
       }
     },
@@ -47,12 +50,13 @@ function mountEditor() {
       <LayoutEditor
         :task="task"
         :fields="fields"
+        :image-present="hasImage"
         :dirty="fields.title !== '秋日读书会'"
         :busy="false"
         :flush="flush"
         @field-change="setField"
-        @fields-replace="replaceFields"
       />
+      <input class="main-form-time" :value="fields.time" @input="setMainTime" />
     `,
   })
   return mount(Harness)
@@ -102,5 +106,68 @@ describe('layout editor', () => {
       imageSlot: undefined,
     })
     expect(wrapper.text()).toContain('文字与排版已保存')
+    wrapper.unmount()
+  })
+
+  it('does not overwrite newer main-form content when undoing a style edit', async () => {
+    const wrapper = mountEditor()
+    await flushPromises()
+    ;(wrapper.get('details').element as HTMLDetailsElement).open = true
+
+    const center = wrapper.findAll('.segmented-control button').find(button => button.text() === '居中')!
+    await center.trigger('click')
+    await wrapper.get('.main-form-time').setValue('后来在主表单修改的新时间')
+    await nextTick()
+
+    await wrapper.get('button[title^="撤销"]').trigger('click')
+    expect((wrapper.vm as unknown as { fields: Fields }).fields.time).toBe('后来在主表单修改的新时间')
+    expect(wrapper.get('.layout-map-text').attributes('style')).toContain('text-align: left')
+
+    await center.trigger('click')
+    const shortcut = new KeyboardEvent('keydown', {
+      key: 'z',
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    })
+    wrapper.get('.main-form-time').element.dispatchEvent(shortcut)
+    expect(shortcut.defaultPrevented).toBe(false)
+    expect(wrapper.get('.layout-map-text').attributes('style')).toContain('text-align: center')
+    wrapper.unmount()
+  })
+
+  it('uses the image-present body box in the editor map', async () => {
+    const wrapper = mountEditor()
+    await flushPromises()
+
+    const bodyBox = wrapper.findAll('.layout-map-field')[2]
+    expect(bodyBox.attributes('style')).toContain('top: 38.194')
+    ;(wrapper.vm as unknown as { setImagePresent: (value: boolean) => void }).setImagePresent(true)
+    await nextTick()
+    expect(bodyBox.attributes('style')).toContain('top: 67.5%')
+    expect(bodyBox.attributes('style')).not.toContain('top: 38.194')
+    ;(wrapper.vm as unknown as { setImagePresent: (value: boolean) => void }).setImagePresent(false)
+    await nextTick()
+    expect(bodyBox.attributes('style')).toContain('top: 38.194')
+    wrapper.unmount()
+  })
+
+  it('saves an image-present text position without replacing the image slot box', async () => {
+    const wrapper = mountEditor(true)
+    await flushPromises()
+    await wrapper.get('#layout-object').setValue('body')
+    const coordinates = wrapper.findAll('.layout-coordinates input')
+    await coordinates[1].setValue('1000')
+    await wrapper.get('.layout-save-actions .primary').trigger('click')
+    await flushPromises()
+
+    expect(api.saveLayout).toHaveBeenCalledWith('task-layout-1', {
+      expectedRevision: 1,
+      fields: {
+        body: { box: { x: 88, y: 1000, width: 904, height: 190 } },
+      },
+      imageSlot: undefined,
+    })
+    wrapper.unmount()
   })
 })
