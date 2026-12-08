@@ -131,11 +131,14 @@ def _project_view(connection, row):
     for position, task_id in enumerate(_page_ids(connection, row["id"])):
         task = task_payload(owned_row(connection, "tasks", task_id, row["owner_session_id"]))
         pages.append({"position": position, **_page_view(connection, task)})
+    from app.services.deck import source_of
+
     return {
         "id": row["id"],
         "scenario": row["scenario"],
         "title": row["title"],
         "revision": row["revision"],
+        "source": source_of(connection, row["id"]),
         "createdAt": row["created_at"],
         "updatedAt": row["updated_at"],
         "pages": pages,
@@ -394,7 +397,7 @@ def build_pdf(pages: list[tuple[Path, str]]) -> ExportedProject:
 
 
 def export_sources(service, owner, identifier, expected_revision):
-    """Validate that every page has a current preview, then return (row, [(path, bg)])."""
+    """Validate that every page has a current preview; return (row, [(path, bg)], titles)."""
     with service.db.transaction() as connection:
         row = _project_row(connection, identifier, owner)
         _project_revision_matches(row, expected_revision)
@@ -420,5 +423,5 @@ def export_sources(service, owner, identifier, expected_revision):
     for task in pages:
         _, path = service.get_asset(owner, task["previewAssetId"])
         sources.append((path, templates[task["templateId"]]["canvas"]["background"]))
-    return dict(row), sources
+    return dict(row), sources, [task["fields"]["title"] for task in pages]
 
