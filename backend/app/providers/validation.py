@@ -43,9 +43,10 @@ ANALYSIS_KEYS = {
 }
 
 
-def extract_fields(task: dict[str, Any]) -> dict[str, str]:
-    """Split on the next label, retaining all sentences in the body."""
+def _labeled_values(task: dict[str, Any]) -> tuple[dict[str, str], dict[str, tuple[str, ...]]]:
+    """Extract labeled values without silently choosing conflicting duplicates."""
     result = {key: "" for key in FIELD_KEYS}
+    found: dict[str, list[str]] = {}
     raw = task.get("rawText", "")
     matches = list(LABEL_PATTERN.finditer(raw))
     for index, match in enumerate(matches):
@@ -55,17 +56,34 @@ def extract_fields(task: dict[str, Any]) -> dict[str, str]:
         # The final body punctuation remains part of the user's text.
         if index + 1 < len(matches):
             value = re.sub(r"[。；;]\s*$", "", value).rstrip()
-        result[LABELS[match.group(1)]] = value
+        found.setdefault(LABELS[match.group(1)], []).append(value)
+    conflicts: dict[str, tuple[str, ...]] = {}
+    for key, values in found.items():
+        if len(set(values)) > 1:
+            conflicts[key] = tuple(dict.fromkeys(values))
+        else:
+            result[key] = values[0]
     # A model-free route must not throw away ordinary natural-language input.
     # Keep it verbatim as an editable body; do not invent a title/time/location.
     if not matches and raw.strip():
         result["body"] = raw.strip()
+    return result, conflicts
+
+
+def conflicting_labeled_values(task: dict[str, Any]) -> dict[str, tuple[str, ...]]:
+    """Return distinct conflicting labeled values without changing the input."""
+    return _labeled_values(task)[1]
+
+
+def extract_fields(task: dict[str, Any]) -> dict[str, str]:
+    """Extract fields while preserving explicit user edits and reporting ambiguity."""
+    result, conflicts = _labeled_values(task)
     current = task.get("fields", {})
     edited = set(task.get("userEditedFields", []))
     for key in FIELD_KEYS:
         if key in edited:
             result[key] = current.get(key, "").strip()
-        elif not result[key] and current.get(key):
+        elif key not in conflicts and not result[key] and current.get(key):
             result[key] = current[key].strip()
     return result
 
@@ -159,6 +177,10 @@ def validate_analysis(
     fields = {key: value.strip() for key, value in result["fields"].items()}
     original = extract_fields(task)
     edited = set(task.get("userEditedFields", []))
+    _, label_conflicts = _labeled_values(task)
+    for key in set(label_conflicts) - edited:
+        if fields[key]:
+            raise ValueError("原文中存在冲突字段，请留空并由用户确认")
     source_text, source_facts, guarded_sentences, has_conflict = source_inventory(task, original)
     for key in FIELD_KEYS:
         if key in edited and fields[key] != original[key]:
@@ -201,6 +223,7 @@ def validate_analysis(
         if sentence not in source_text:
             raise ValueError("不能新增无法可靠核验的人名、地点或时间事实句")
     facts: list[dict[str, str]] = []
+    fact_warnings: list[str] = []
     seen: set[tuple[str, str]] = set()
 
     def add_fact(fact_id: str, kind: str, value: str) -> None:
@@ -223,6 +246,14 @@ def validate_analysis(
         value = fact["value"].strip()
         if not value or value not in source_text or value not in displayed_text:
             raise ValueError("事实必须可定位到原文或字段，并与当前展示内容一致")
+        if (
+            fact["kind"] == "person"
+            and value == fields["title"]
+            and value != fields["organizer"]
+            and SourceFact("person", value) not in source_facts
+        ) or (fact["kind"] == "amount" and not AMOUNT_PATTERN.search(value)):
+            fact_warnings.append("部分模型事实的类型无法核验，请对照原文确认。")
+            continue
         add_fact(f"source-{index}", fact["kind"], value)
     if selected_template is not None:
         require_capacity(selected_template, fields)
@@ -233,7 +264,9 @@ def validate_analysis(
         ]
     else:
         missing, questions = [], []
-    warnings = list(result["warnings"])
+    warnings = fact_warnings + list(result["warnings"])
+    if label_conflicts:
+        warnings.insert(0, "原文存在重复且不一致的字段，请核对并确认。")
     if guarded_sentences:
         warnings.append(
             "部分人名或地点无法由规则可靠核验，相关原句已原样保留并列入事实清单，请人工核对。"

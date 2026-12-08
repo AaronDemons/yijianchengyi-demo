@@ -74,6 +74,7 @@ def test_real_mode_fails_startup_when_any_required_setting_is_missing(monkeypatc
     "url",
     [
         "http://provider.example.invalid/v1",
+        "http://127.0.0.1:11434/v1",
         "https://test-only-private-marker@provider.example.invalid/v1",
         "https://provider.example.invalid/v1?key=test-only-private-marker",
         "https://provider.example.invalid/v1#test-only-private-marker",

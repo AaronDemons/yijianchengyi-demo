@@ -33,6 +33,10 @@ class Settings(BaseSettings):
     llm_base_url: str | None = None
     llm_api_key: SecretStr | None = None
     llm_model: str | None = None
+    llm_local_structured: bool = False
+    llm_local_disable_thinking: bool = True
+    llm_local_max_tokens: int = Field(default=1024, ge=128, le=4096)
+    llm_local_timeout_seconds: float = Field(default=120, gt=0, le=180)
     llm_timeout_seconds: float = Field(default=60, gt=0, le=60)
     llm_max_retries: int = Field(default=1, ge=0, le=1)
     job_concurrency: int = Field(default=2, ge=1, le=2)
@@ -76,8 +80,15 @@ class Settings(BaseSettings):
         try:
             url = urlsplit(self.llm_base_url)
             valid = (
-                url.scheme == "https"
+                (url.scheme == "https" or (
+                    self.llm_local_structured
+                    and url.scheme == "http"
+                    and url.hostname in {"127.0.0.1", "::1"}
+                ))
                 and bool(url.hostname)
+                and (not self.llm_local_structured or (
+                    url.scheme == "http" and url.hostname in {"127.0.0.1", "::1"}
+                ))
                 and url.username is None
                 and url.password is None
                 and not url.query
@@ -87,7 +98,7 @@ class Settings(BaseSettings):
         except ValueError:
             valid = False
         if not valid:
-            raise ValueError("LLM_BASE_URL 必须是无用户凭据、查询参数和片段的 HTTPS API 基路径")
+            raise ValueError("LLM_BASE_URL 必须是安全的 HTTPS 地址，或显式启用的本机回环 HTTP 地址")
         return self
 
 

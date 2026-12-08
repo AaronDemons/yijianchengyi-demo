@@ -52,6 +52,16 @@ uv run --frozen uvicorn app.main:app --host 127.0.0.1 --port 8000
 
 `--with-deps` 安装浏览器所需的系统库，可能需要系统管理员权限。打开 http://127.0.0.1:8000。停止服务不会删除 `data/`。
 
+## 本机 Ollama 结构化输出
+
+后端与 Ollama 运行在同一台机器时，可在后端进程环境中设置 `LLM_MODE=real`、`LLM_LOCAL_STRUCTURED=true`、`LLM_BASE_URL=http://127.0.0.1:11434/v1` 和已安装的 `LLM_MODEL`。现有 real 配置仍要求 `LLM_API_KEY` 非空；Ollama 本机服务忽略此值，它不提供身份认证。仅启用时允许使用 `127.0.0.1` 或 `::1` 回环 HTTP，本机服务不要公开暴露。关闭该开关时远程模式仍要求 HTTPS，并使用原有 JSON 输出格式。
+
+本模式会发送项目 Analysis 的 JSON Schema 并在后端重新验证输出；Schema 约束不保证事实分类正确，关键事实仍需人工确认。Docker 内的回环地址属于容器本身，此配置不适用于连接宿主机上的 Ollama。
+
+`LLM_LOCAL_DISABLE_THINKING`（默认 `true`）仅控制本地模式请求的 `reasoning_effort=none`；若本机模型或 Ollama 版本不支持，可显式设置为 `false`。`LLM_LOCAL_MAX_TOKENS` 默认为 1024，范围 128–4096；`LLM_LOCAL_TIMEOUT_SECONDS` 默认为 120 秒、上限 180 秒。本机一次冷启动超过 60 秒，因此将本地默认设为 120 秒；此数值不保证成功，需根据实测调整。重试次数由 `LLM_MAX_RETRIES` 控制，一次重试可能使总等待超过单次超时。远程模式继续使用原有 `LLM_TIMEOUT_SECONDS` 和请求参数。
+
+模型明确返回非正常的 `finish_reason`（例如 `length`）时，结果不作为完整内容接受；输出无论是否通过 Schema 仍需事实校验。用户明确修改且已超过所选模板容量的字段，会在请求模型前返回 `TEXT_OVERFLOW`。原文重复标注同一字段但值不一致时，未明确编辑的字段留空并提示用户确认。
+
 ## 前端热更新开发
 
 先按上面的后端步骤安装依赖、生成缩略图并启动 8000。在另一个终端的 `frontend/` 运行：

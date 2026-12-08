@@ -13,7 +13,7 @@ from app.config import Settings
 from app.errors import ApiError
 from app.main import create_app
 from app.models.tasks import ConfirmRequest, RevisionRequest, TaskPatch
-from app.providers.chat_completions import ChatCompletionsProvider
+from app.providers.chat_completions import ChatCompletionsProvider, _validate_local_result
 from app.providers.mock import MockProvider
 from app.providers.validation import validate_analysis
 from app.services.templates import load_templates
@@ -223,6 +223,129 @@ def test_explicit_time_correction_wins_over_old_body_and_warns(template, monkeyp
     assert not any(fact["value"] == "11月20日" for fact in result["facts"])
     assert any("优先保留修改值" in warning for warning in result["warnings"])
     assert len(calls) == 1
+
+
+def test_local_summary_false_positive_uses_safe_summary(template):
+    task = task_for("校园活动。标题：春日阅读会。正文：带一本书来分享。")
+    payload = mock(task, template)
+    payload["summary"] = "活动缺少具体的时间、地点和主办方信息。"
+    result = _validate_local_result(payload, task, [template], template)
+    assert result["fields"]["time"] == result["fields"]["location"] == ""
+    assert "核对" in result["summary"]
+    assert any("摘要" in warning for warning in result["warnings"])
+
+
+def test_local_filters_unavailable_recommendations_without_accepting_fabricated_facts(template):
+    task = task_for("校园活动。标题：春日阅读会。正文：带一本书来分享。")
+    payload = mock(task, template)
+    payload["recommendedTemplateIds"] = ["poster-old-v1", template["id"]]
+    result = _validate_local_result(payload, task, [template], template)
+    assert result["recommendedTemplateIds"] == [template["id"]]
+    assert any("模板推荐" in warning for warning in result["warnings"])
+    payload["fields"]["time"] = "2099年1月1日"
+    with pytest.raises(ValueError):
+        _validate_local_result(payload, task, [template], template)
+
+
+def test_local_restores_edited_time_and_removes_stale_model_fact(template):
+    task = task_for("校园讲座。标题：科学讲座。时间：周六14:00。地点：图书馆。正文：欢迎同学参加。")
+    task["fields"]["time"] = "周日15:00"
+    task["userEditedFields"] = ["time"]
+    payload = mock(task, template)
+    payload["fields"]["time"] = "周六14:00"
+    payload["summary"] = "讲座在周六14:00举行。"
+    payload["facts"] = [{"id": "old", "kind": "time", "value": "周六14:00"}]
+    result = _validate_local_result(payload, task, [template], template)
+    assert result["fields"]["time"] == "周日15:00"
+    assert "周六14:00" not in result["summary"]
+    assert not any(fact["value"] == "周六14:00" for fact in result["facts"])
+    assert any("用户修改" in warning for warning in result["warnings"])
+
+
+def test_local_does_not_recover_invented_fact_as_valid(template):
+    task = task_for("校园活动。标题：春日阅读会。正文：带一本书来分享。")
+    payload = mock(task, template)
+    payload["summary"] = "嘉宾张三将于周六出席。"
+    with pytest.raises(ValueError, match="不能编造"):
+        _validate_local_result(payload, task, [template], template)
+
+
+def test_local_correction_still_rejects_other_invented_facts(template):
+    task = task_for("校园讲座。标题：讲座。时间：周六14:00。地点：图书馆。正文：欢迎参加。")
+    task["fields"]["time"] = "周日15:00"
+    task["userEditedFields"] = ["time"]
+    payload = mock(task, template)
+    payload["fields"]["time"] = "周六14:00"
+    payload["fields"]["body"] = "报名费50元。"
+    with pytest.raises(ValueError):
+        _validate_local_result(payload, task, [template], template)
+
+
+def test_local_correction_respects_explicit_clear(template):
+    task = task_for("校园讲座。标题：讲座。时间：周六14:00。地点：图书馆。正文：欢迎参加。")
+    task["fields"]["time"] = ""
+    task["userEditedFields"] = ["time"]
+    payload = mock(task, template)
+    payload["fields"]["time"] = "周六14:00"
+    payload["facts"] = [{"id": "old", "kind": "time", "value": "周六14:00"}]
+    result = _validate_local_result(payload, task, [template], template)
+    assert result["fields"]["time"] == ""
+    assert "time" in result["missingFields"]
+
+
+def test_duplicate_conflicting_time_is_left_empty_and_asked(template):
+    task = task_for("校园讲座。标题：科学讲座。时间：周六14:00。时间：周日15:00。地点：图书馆。正文：欢迎参加。")
+    result = mock(task, template)
+    assert result["fields"]["time"] == ""
+    assert "time" in result["missingFields"]
+    assert any(q["field"] == "time" for q in result["questions"])
+    assert any("不一致" in warning for warning in result["warnings"])
+
+
+def test_duplicate_same_time_and_explicit_correction(template):
+    task = task_for("校园讲座。标题：科学讲座。时间：周六14:00。时间：周六14:00。地点：图书馆。正文：欢迎参加。")
+    assert mock(task, template)["fields"]["time"] == "周六14:00"
+    task["rawText"] = task["rawText"].replace("时间：周六14:00。地点", "时间：周日15:00。地点")
+    task["fields"]["time"] = "周三16:00"
+    task["userEditedFields"] = ["time"]
+    result = mock(task, template)
+    assert result["fields"]["time"] == "周三16:00"
+    assert any("不一致" in warning for warning in result["warnings"])
+
+
+def test_unverified_fact_types_warn_without_losing_source_text(template):
+    task = task_for("校园活动。标题：秋日读书会。时间：周六14:00。地点：图书馆。正文：每人带3本书。")
+    payload = mock(task, template)
+    payload["facts"].extend([
+        {"id":"incorrect-person","kind":"person","value":"秋日读书会"},
+        {"id":"incorrect-amount","kind":"amount","value":"3"},
+    ])
+    result = validate_analysis(payload, task, [template], template)
+    assert not any(f["value"] in {"秋日读书会", "3"} for f in result["facts"])
+    assert result["fields"]["title"] == "秋日读书会"
+    assert "3本书" in result["fields"]["body"]
+    assert any("类型无法核验" in warning for warning in result["warnings"])
+
+
+def test_local_conflict_result_asks_without_discarding_other_facts(template):
+    task = task_for("校园讲座。标题：科学讲座。时间：周六14:00。时间：周日15:00。地点：图书馆。正文：报名费20元。")
+    source = task["rawText"]
+    payload = mock(task, template)
+    payload["fields"]["time"] = "周六14:00；周日15:00"
+    payload["recommendedTemplateIds"] = ["poster-old-v1", template["id"]]
+    payload["summary"] = "讲座于周六或周日举行。"
+    payload["facts"].extend([
+        {"id":"first-time","kind":"time","value":"周六14:00"},
+        {"id":"second-time","kind":"time","value":"周日15:00"},
+    ])
+    result = _validate_local_result(payload, task, [template], template)
+    assert result["fields"]["time"] == ""
+    assert result["recommendedTemplateIds"] == [template["id"]]
+    assert "time" in result["missingFields"]
+    assert any(q["field"] == "time" for q in result["questions"])
+    assert any("确认" in warning for warning in result["warnings"])
+    assert any(f["kind"] == "amount" and f["value"] == "20元" for f in result["facts"])
+    assert task["rawText"] == source
 
 
 @pytest.mark.parametrize(
