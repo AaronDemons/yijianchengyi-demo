@@ -185,3 +185,55 @@ def test_real_mode_fails_explicitly(client, monkeypatch):
 def test_wizard_deep_link_is_registered(client):
     paths = {getattr(route, "path", "") for route in client.app.routes}
     assert "/wizard" in paths and "/wizard/{frontend_path}" in paths
+
+
+def test_page_limit_is_ten(client):
+    response = client.post("/api/v2/plans", json={
+        "rawText": COMPLETE, "scenario": "poster", "style": "fresh", "pageCount": 11,
+    })
+    assert response.status_code == 422
+
+
+def test_patch_raw_text_clears_plan_and_outline(client):
+    plan = create(client)
+    generated = generate(client, plan).json()
+    patched = client.patch(f"/api/v2/plans/{plan['id']}", json={
+        "expectedRevision": generated["revision"],
+        "rawText": "标题：新主题。时间：周日。地点：礼堂。主办方：社团。正文：新内容。",
+    })
+    assert patched.status_code == 200, patched.text
+    body = patched.json()
+    assert body["rawText"].startswith("标题：新主题")
+    assert body["status"] == "draft"
+    assert body["plan"] is None and body["outline"] == []
+
+
+def test_empty_content_pages_need_input(client):
+    plan = create(
+        client,
+        raw_text="标题：秋日读书会。时间：周六。地点：图书馆。主办方：阅读社。正文：欢迎参加。",
+    )
+    response = generate(client, plan)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "needs_input"
+    assert "body" in body["missing"]
+    assert any(question["field"] == "body" for question in body["questions"])
+
+
+def test_generate_rechecks_revision_after_building(client, monkeypatch):
+    plan = create(client)
+    original = plans._build_mock_plan
+    studio = client.app.state.studio
+
+    def racing(service, row):
+        with studio.db.transaction() as connection:
+            connection.execute(
+                "UPDATE plans SET revision=revision+1 WHERE id=?", (row["id"],)
+            )
+        return original(service, row)
+
+    monkeypatch.setattr(plans, "_build_mock_plan", racing)
+    response = generate(client, plan)
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "PLAN_REVISION_CONFLICT"

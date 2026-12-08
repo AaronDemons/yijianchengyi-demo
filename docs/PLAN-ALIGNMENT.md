@@ -2,6 +2,12 @@
 
 配套 `docs/PLAN.md`（角色 F 最小契约草案）。请逐项回复「同意 / 调整为…… / 暂缓」，确认后按仓库契约流程冻结。
 
+## 〇、已确认（2026-12-09）
+
+- 角色 D：采用方案 A，已实现 `from-plan {planId, expectedRevision}`（PR #13）；直接消费 F 的快照格式；幂等键为 `planId + confirmedRevision`；页数上限统一 **10**，超过返回 `PAGE_LIMIT`；空正文页由 F 在 `generate` 阶段置 `needs_input`。
+- 角色 C：首轮按 6 页准备，不改 `PlanDocument` 对外结构；Provider 输入/输出约定见 `docs/PLAN.md` 第 7 节。
+- 角色 F 已同步：`MAX_PAGES=10`、`PATCH` 支持 `rawText`、空正文 `needs_input`、`generate` 事务外构建并在写回前复查 `revision`。
+
 ## 一、给角色 C（Provider）
 
 1. 真实模式输出是否就是 `docs/PLAN.md` 第 3 节的 `PlanDocument`（`title/theme/pages[]/facts[]/warnings[]`）？若 Provider 内部结构不同，由谁做映射？
@@ -53,7 +59,7 @@
 | 编号 | 问题 | 建议 |
 | --- | --- | --- |
 | Q1 | `generate` 同步还是 202+job | 先同步（Mock 即时）；真实模式如需异步，再扩 job kind |
-| Q2 | 页数上限统一为 10 还是 12 | 统一 10，与 D 的 `MAX_PAGES` 一致 |
+| Q2 | 页数上限统一为 10 还是 12 | **已定：10**，与 D 的 `MAX_PAGES` 一致 |
 | Q3 | 封面/正文/结尾是否用不同模板 | 本轮同一模板；差异化映射由 D 按 G 的视觉样例实现 |
 | Q4 | 事实范围 | 本轮 time/location/organizer；金额/联系方式后续扩展 |
 | Q5 | 快照版本标识 | `planId + confirmedRevision`；如需独立版本号再加字段 |
