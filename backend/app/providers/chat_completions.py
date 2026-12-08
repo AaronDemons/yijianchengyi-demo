@@ -41,6 +41,32 @@ LOCAL_FACT_PROMPT = """
 SAFE_SUMMARY = "已整理用户提供的信息，请核对内容和关键事实。"
 
 
+def _template_input(template: dict[str, Any]) -> dict[str, Any]:
+    """Send text constraints, keeping visual/rendering metadata on the server."""
+    names = ("label", "question", "required", "requiredFor", "maxChars")
+    return {
+        "id": template["id"],
+        "scenario": template["scenario"],
+        "style": template["style"],
+        "fields": {
+            key: {name: copy.deepcopy(spec[name]) for name in names}
+            for key, spec in template["fields"].items()
+        },
+    }
+
+
+def _context_limit_response(response: httpx.Response) -> bool:
+    if response.status_code != 400 or len(response.content) > 1_000_000:
+        return False
+    try:
+        body = response.json()
+    except ValueError:
+        return False
+    error = body.get("error") if isinstance(body, dict) else None
+    message = error.get("message") if isinstance(error, dict) else error
+    return isinstance(message, str) and "prompt is longer than the context length" in message.lower()
+
+
 def _validate_local_result(payload, task, templates, selected_template):
     """Recover safe, non-authoritative model errors, then re-run all validation."""
     if isinstance(payload, dict):
@@ -167,14 +193,12 @@ class ChatCompletionsProvider:
             "protectedSentences": protected_sentences,
             "scenario": task["scenario"],
             "style": task.get("style"),
-            "candidateTemplates": [
-                {"id": template["id"], "fields": template["fields"]} for template in available
-            ],
-            "selectedTemplate": selected_template,
+            "candidateTemplates": [_template_input(template) for template in available],
+            "selectedTemplate": _template_input(selected_template) if selected_template else None,
         }
         messages = [
             {"role": "system", "content": SYSTEM_PROMPT + (LOCAL_FACT_PROMPT if settings.llm_local_structured else "")},
-            {"role": "user", "content": json.dumps(provider_input, ensure_ascii=False)},
+            {"role": "user", "content": json.dumps(provider_input, ensure_ascii=False, separators=(",", ":"))},
         ]
         response_format = {"type": "json_object"}
         if settings.llm_local_structured:
@@ -238,6 +262,11 @@ class ChatCompletionsProvider:
                         await asyncio.sleep(1)
                         continue
                     raise ApiError(503, "MODEL_UNAVAILABLE", "真实模型服务繁忙，请稍后重试")
+                if _context_limit_response(response):
+                    raise ApiError(
+                        503, "MODEL_UNAVAILABLE",
+                        "真实模型上下文容量不足，请精简输入或联系维护者调整模型配置；草稿已保留",
+                    )
                 if response.status_code != 200:
                     raise ApiError(
                         503, "MODEL_UNAVAILABLE", "真实模型服务拒绝请求，请检查配置和权限"
