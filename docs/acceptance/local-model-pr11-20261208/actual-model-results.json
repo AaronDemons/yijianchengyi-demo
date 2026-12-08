@@ -1,0 +1,178 @@
+[
+  {
+    "case": "完整活动",
+    "health": {
+      "status": "ok",
+      "mode": "real",
+      "version": "0.1.0"
+    },
+    "job": {
+      "id": "d0b6e3f2-ccd6-4812-9dc3-296245e8e3c6",
+      "taskId": "763c33ef-23c3-40ba-9b55-271533adadba",
+      "kind": "analyze",
+      "revision": 2,
+      "status": "succeeded",
+      "stage": "done",
+      "progress": 100,
+      "result": {
+        "appliedRevision": 3
+      },
+      "error": null,
+      "createdAt": "2026-12-08T11:34:07.989238Z",
+      "startedAt": "2026-12-08T11:34:07.990629Z",
+      "finishedAt": "2026-12-08T11:35:21.756979Z"
+    },
+    "task": {
+      "id": "763c33ef-23c3-40ba-9b55-271533adadba",
+      "revision": 3,
+      "scenario": "poster",
+      "style": "fresh",
+      "rawText": "做一张清新的校园读书会海报。标题：秋日读书会。时间：2026年11月7日14:00。地点：图书馆一楼交流区。主办方：校园阅读社。正文：带上一本喜欢的书，分享你的阅读故事。",
+      "fields": {
+        "title": "秋日读书会",
+        "subtitle": "",
+        "body": "带上一本喜欢的书，分享你的阅读故事。",
+        "time": "2026年11月7日14:00",
+        "location": "图书馆一楼交流区",
+        "organizer": "校园阅读社"
+      },
+      "assetIds": [],
+      "templateId": "poster-fresh-v1",
+      "templateVersion": 1,
+      "analysis": {
+        "intentType": "event",
+        "summary": "秋日读书会海报",
+        "recommendedTemplateIds": [
+          "poster-fresh-v2"
+        ],
+        "fields": {
+          "title": "秋日读书会",
+          "subtitle": "",
+          "body": "带上一本喜欢的书，分享你的阅读故事。",
+          "time": "2026年11月7日14:00",
+          "location": "图书馆一楼交流区",
+          "organizer": "校园阅读社"
+        },
+        "missingFields": [],
+        "questions": [],
+        "facts": [
+          {
+            "id": "time",
+            "kind": "time",
+            "value": "2026年11月7日14:00"
+          },
+          {
+            "id": "location",
+            "kind": "location",
+            "value": "图书馆一楼交流区"
+          },
+          {
+            "id": "organizer",
+            "kind": "person",
+            "value": "校园阅读社"
+          }
+        ],
+        "warnings": [
+          "部分模板推荐不可用，已移除，请核对可选模板。"
+        ]
+      },
+      "analysisMode": "real",
+      "confirmedRevision": null,
+      "previewAssetId": null,
+      "previewRevision": null,
+      "phase": "needs_confirmation",
+      "lastError": null,
+      "createdAt": "2026-12-08T11:34:07.979541Z",
+      "updatedAt": "2026-12-08T11:35:21.755074Z",
+      "userEditedFields": []
+    },
+    "seconds": 74.3,
+    "issues": []
+  },
+  {
+    "case": "时间冲突",
+    "health": {
+      "status": "ok",
+      "mode": "real",
+      "version": "0.1.0"
+    },
+    "job": {
+      "id": "293fa3f0-246e-45e5-9ae7-6924fac0fe2c",
+      "taskId": "b1c26625-c0a7-472b-96d8-684b2066f0e6",
+      "kind": "analyze",
+      "revision": 2,
+      "status": "succeeded",
+      "stage": "done",
+      "progress": 100,
+      "result": {
+        "appliedRevision": 3
+      },
+      "error": null,
+      "createdAt": "2026-12-08T11:35:22.294436Z",
+      "startedAt": "2026-12-08T11:35:22.296950Z",
+      "finishedAt": "2026-12-08T11:36:39.181658Z"
+    },
+    "task": {
+      "id": "b1c26625-c0a7-472b-96d8-684b2066f0e6",
+      "revision": 3,
+      "scenario": "poster",
+      "style": "fresh",
+      "rawText": "做一张校园活动海报。标题：科学讲座。时间：周六14:00。时间：周日15:00。地点：图书馆。正文：欢迎参加。",
+      "fields": {
+        "title": "科学讲座",
+        "subtitle": "",
+        "body": "欢迎参加。",
+        "time": "",
+        "location": "图书馆",
+        "organizer": ""
+      },
+      "assetIds": [],
+      "templateId": "poster-fresh-v1",
+      "templateVersion": 1,
+      "analysis": {
+        "intentType": "event",
+        "summary": "已整理用户提供的信息，请核对内容和关键事实。",
+        "recommendedTemplateIds": [],
+        "fields": {
+          "title": "科学讲座",
+          "subtitle": "",
+          "body": "欢迎参加。",
+          "time": "",
+          "location": "图书馆",
+          "organizer": ""
+        },
+        "missingFields": [
+          "time"
+        ],
+        "questions": [
+          {
+            "field": "time",
+            "question": "活动什么时候举办？"
+          }
+        ],
+        "facts": [
+          {
+            "id": "location",
+            "kind": "location",
+            "value": "图书馆"
+          }
+        ],
+        "warnings": [
+          "原文存在重复且不一致的字段，请核对并确认。",
+          "原文存在不同的字段值，已留空，请核对原文并确认。"
+        ]
+      },
+      "analysisMode": "real",
+      "confirmedRevision": null,
+      "previewAssetId": null,
+      "previewRevision": null,
+      "phase": "needs_input",
+      "lastError": null,
+      "createdAt": "2026-12-08T11:35:22.280297Z",
+      "updatedAt": "2026-12-08T11:36:39.180650Z",
+      "userEditedFields": []
+    },
+    "seconds": 77.28,
+    "issues": []
+  }
+]

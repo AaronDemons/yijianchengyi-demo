@@ -77,7 +77,7 @@ def run_mock(task, template, settings):
 
 
 def output_envelope(payload):
-    return {"choices": [{"message": {"content": json.dumps(payload, ensure_ascii=False)}}]}
+    return {"choices": [{"finish_reason": "stop", "message": {"content": json.dumps(payload, ensure_ascii=False)}}]}
 
 
 def run_real(task, template, settings, handler):
@@ -233,6 +233,102 @@ def test_real_transport_returns_validated_json_and_safe_url(
     assert run_real(task, template, real_settings, handler)["fields"] == result["fields"]
     assert len(requests) == 1
     assert str(requests[0].url) == "https://model.invalid/v1/chat/completions"
+
+
+def test_local_transport_uses_contract_schema_and_still_validates(task, template, mock_settings):
+    result = run_mock(task, template, mock_settings)
+    settings = Settings(
+        _env_file=None, llm_mode="real", llm_local_structured=True,
+        llm_base_url="http://127.0.0.1:11434/v1", llm_api_key="unused", llm_model="local",
+        llm_max_retries=0,
+    )
+
+    def handler(request):
+        data = json.loads(request.content)
+        response_format = data["response_format"]
+        assert response_format["type"] == "json_schema"
+        assert response_format["json_schema"]["schema"]["properties"]["intentType"]
+        assert data["reasoning_effort"] == "none"
+        assert data["max_tokens"] == 1024
+        return httpx.Response(200, json=output_envelope(result))
+
+    assert run_real(task, template, settings, handler)["fields"] == result["fields"]
+
+    def invalid_handler(request):
+        invalid = dict(result, intentType="invented")
+        return httpx.Response(200, json=output_envelope(invalid))
+
+    with pytest.raises(ApiError, match="未通过校验"):
+        run_real(task, template, settings, invalid_handler)
+
+
+@pytest.mark.parametrize("finish_reason", ["length", "content_filter"])
+def test_real_rejects_nonstop_even_if_json_is_valid(task, template, mock_settings, real_settings, finish_reason):
+    result = run_mock(task, template, mock_settings)
+    settings = real_settings.model_copy(update={"llm_max_retries": 0})
+
+    def handler(request):
+        envelope = output_envelope(result)
+        envelope["choices"][0]["finish_reason"] = finish_reason
+        return httpx.Response(200, json=envelope)
+
+    with pytest.raises(ApiError) as caught:
+        run_real(task, template, settings, handler)
+    assert caught.value.code == "MODEL_OUTPUT_INVALID"
+
+
+def test_local_disable_thinking_is_configurable(task, template, mock_settings):
+    result = run_mock(task, template, mock_settings)
+    settings = Settings(_env_file=None, llm_mode="real", llm_local_structured=True,
+                        llm_local_disable_thinking=False, llm_local_max_tokens=512,
+                        llm_local_timeout_seconds=120,
+                        llm_base_url="http://127.0.0.1:11434/v1", llm_api_key="unused", llm_model="local")
+
+    def handler(request):
+        data = json.loads(request.content)
+        assert "reasoning_effort" not in data
+        assert data["max_tokens"] == 512
+        return httpx.Response(200, json=output_envelope(result))
+
+    assert run_real(task, template, settings, handler)["fields"] == result["fields"]
+
+
+def test_local_rejects_missing_finish_reason(task, template, mock_settings):
+    result = run_mock(task, template, mock_settings)
+    settings = Settings(_env_file=None, llm_mode="real", llm_local_structured=True,
+                        llm_base_url="http://127.0.0.1:11434/v1", llm_api_key="unused",
+                        llm_model="local", llm_max_retries=0)
+
+    def handler(request):
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(result)}}]})
+
+    with pytest.raises(ApiError) as caught:
+        run_real(task, template, settings, handler)
+    assert caught.value.code == "MODEL_OUTPUT_INVALID"
+
+
+def test_explicit_overflow_fails_before_model_call(task, template):
+    task["fields"]["body"] = "长" * 161
+    task["userEditedFields"] = ["body"]
+    settings = Settings(_env_file=None, llm_mode="real", llm_local_structured=True,
+                        llm_base_url="http://127.0.0.1:11434/v1", llm_api_key="unused", llm_model="local")
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(500)
+
+    with pytest.raises(ApiError) as caught:
+        run_real(task, template, settings, handler)
+    assert caught.value.code == "TEXT_OVERFLOW"
+    assert not calls
+
+
+@pytest.mark.parametrize("url", ["http://example.com/v1", "http://127.0.0.2/v1", "https://example.com/v1", "http://user@127.0.0.1/v1", "http://127.0.0.1/v1?key=secret"])
+def test_local_mode_rejects_non_loopback_or_unsafe_urls(url):
+    with pytest.raises(ValueError):
+        Settings(_env_file=None, llm_mode="real", llm_local_structured=True,
+                 llm_base_url=url, llm_api_key="unused", llm_model="local")
 
 
 def test_real_does_not_duplicate_completion_path(task, template, mock_settings, real_settings):
