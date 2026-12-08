@@ -22,6 +22,11 @@ FACT_LABELS = {
     "location": ("地点", "活动地点"),
     "organizer": ("主办方", "组织方"),
 }
+FACT_QUESTIONS = {
+    "time": "活动或作品的时间是什么？",
+    "location": "活动或作品的地点在哪里？",
+    "organizer": "主办方或作者是谁？",
+}
 
 
 def initialize(database):
@@ -36,9 +41,11 @@ def initialize(database):
             raw_text TEXT NOT NULL,
             scenario TEXT NOT NULL CHECK(scenario IN ('poster','article_image')),
             style TEXT CHECK(style IN ('fresh','asymmetric','lively','elegant','modern','retro')),
-            page_count INTEGER NOT NULL CHECK(page_count BETWEEN 1 AND 12),
+            page_count INTEGER NOT NULL CHECK(page_count BETWEEN 1 AND 10),
             outline_json TEXT,
             plan_json TEXT,
+            missing_json TEXT,
+            questions_json TEXT,
             analysis_mode TEXT CHECK(analysis_mode IN ('mock','real')),
             confirmed_revision INTEGER CHECK(confirmed_revision = revision),
             confirmed_snapshot_json TEXT,
@@ -52,6 +59,10 @@ def initialize(database):
             "CREATE INDEX IF NOT EXISTS plans_owner_updated"
             " ON plans(owner_session_id, updated_at)"
         )
+        columns = {row["name"] for row in connection.execute("PRAGMA table_info(plans)")}
+        for column in ("missing_json", "questions_json"):
+            if column not in columns:
+                connection.execute(f"ALTER TABLE plans ADD COLUMN {column} TEXT")
 
 
 def _row(connection, identifier, owner):
@@ -84,6 +95,8 @@ def payload(row):
         "pageCount": row["page_count"],
         "outline": json.loads(row["outline_json"]) if row["outline_json"] else [],
         "plan": json.loads(row["plan_json"]) if row["plan_json"] else None,
+        "missing": json.loads(row["missing_json"]) if row["missing_json"] else [],
+        "questions": json.loads(row["questions_json"]) if row["questions_json"] else [],
         "analysisMode": row["analysis_mode"],
         "confirmedRevision": row["confirmed_revision"],
         "createdAt": row["created_at"],
@@ -136,21 +149,24 @@ def update(service, owner, identifier, payload_model):
                 {"outlinePages": len(outline)},
             )
             outline_json = json.dumps(outline, ensure_ascii=False)
-        elif payload_model.page_count is not None:
-            # A different page count invalidates the previous outline.
+        elif payload_model.page_count is not None or payload_model.raw_text is not None:
+            # A different page count or source text invalidates the old outline.
             outline_json = None
         else:
             outline_json = row["outline_json"]
         connection.execute(
             "UPDATE plans SET revision=revision+1, status='draft', outline_json=?,"
             " style=COALESCE(?, style), page_count=COALESCE(?, page_count),"
-            " plan_json=NULL, analysis_mode=NULL, confirmed_revision=NULL,"
+            " raw_text=COALESCE(?, raw_text),"
+            " plan_json=NULL, missing_json=NULL, questions_json=NULL,"
+            " analysis_mode=NULL, confirmed_revision=NULL,"
             " confirmed_snapshot_json=NULL, last_error_json=NULL, updated_at=?"
             " WHERE id=?",
             (
                 outline_json,
                 payload_model.style,
                 payload_model.page_count,
+                payload_model.raw_text,
                 now(),
                 identifier,
             ),
@@ -174,25 +190,43 @@ def _sentences(text):
     return [part.strip() for part in parts if part.strip()]
 
 
-def _split_by_capacity(text, capacity):
-    """Split text without dropping characters; sentence boundaries first."""
-    chunks = []
-    current = ""
+def _body_source(raw):
+    """Everything after the 正文 label, so later sentences are not dropped."""
+    match = re.search(r"正文\s*[：:]\s*(.+)", raw, re.S)
+    if match and match.group(1).strip():
+        return match.group(1).strip()
+    return raw
+
+
+def _page_chunks(text, page_count, capacity):
+    """Distribute sentences across pages, keeping every page within capacity."""
+    pieces = []
     for sentence in _sentences(text):
         if len(sentence) > capacity:
-            if current:
-                chunks.append(current)
-                current = ""
-            for start in range(0, len(sentence), capacity):
-                chunks.append(sentence[start:start + capacity])
-            continue
-        if len(current) + len(sentence) > capacity:
-            chunks.append(current)
-            current = sentence
+            pieces.extend(
+                sentence[start:start + capacity] for start in range(0, len(sentence), capacity)
+            )
         else:
-            current += sentence
+            pieces.append(sentence)
+    if not pieces:
+        return [""] * page_count
+    if len(pieces) <= page_count:
+        return pieces + [""] * (page_count - len(pieces))
+    total = sum(len(piece) for piece in pieces)
+    target = max(1, -(-total // page_count))
+    chunks, current = [], ""
+    for piece in pieces:
+        if current and (len(current) + len(piece) > capacity or len(current) >= target):
+            chunks.append(current)
+            current = piece
+        else:
+            current += piece
     if current:
         chunks.append(current)
+    if len(chunks) > page_count:
+        raise ApiError(422, "PLAN_INVALID", "资料超过所选页数容量，请增加页数或精简原文",
+                       {"pages": page_count, "chunks": len(chunks)})
+    chunks += [""] * (page_count - len(chunks))
     return chunks
 
 
@@ -212,7 +246,7 @@ def _build_mock_plan(service, row):
     raw = row["raw_text"]
     scenario, style = row["scenario"], row["style"]
     title = _label_value(raw, ("标题",)) or _sentences(raw)[0][:40] or "未命名主题"
-    body_source = _label_value(raw, ("正文",)) or raw
+    body_source = _body_source(raw)
     template = _template_for(service, scenario, style, len(title))
     body_capacity = template["fields"]["body"]["maxChars"]
     title_capacity = template["fields"]["title"]["maxChars"]
@@ -233,11 +267,7 @@ def _build_mock_plan(service, row):
         bodies = [item.get("body", "") for item in outline]
         titles = [item.get("title", "") or title for item in outline]
     else:
-        chunks = _split_by_capacity(body_source, body_capacity)
-        if len(chunks) > page_count:
-            raise ApiError(422, "PLAN_INVALID", "资料超过所选页数容量，请增加页数或精简原文",
-                           {"pages": page_count, "chunks": len(chunks)})
-        chunks += [""] * (page_count - len(chunks))
+        chunks = _page_chunks(body_source, page_count, body_capacity)
         titles = [title[:title_capacity]] + [
             f"第 {index + 1} 页" for index in range(page_count - 1)
         ]
@@ -277,6 +307,13 @@ def _build_mock_plan(service, row):
     warnings = []
     if missing:
         warnings.append("原文缺少时间、地点或主办方，请补充后再确认。")
+    empty_content = [
+        page["index"] for page in pages
+        if page["kind"] == "content" and not page["body"].strip()
+    ]
+    if empty_content:
+        missing.append("body")
+        warnings.append("部分正文页没有内容，请补充资料、修改大纲或减少页数。")
     plan = {
         "title": title,
         "theme": PlanTheme(scenario=scenario, style=style).model_dump(by_alias=True),
@@ -284,7 +321,15 @@ def _build_mock_plan(service, row):
         "facts": facts,
         "warnings": warnings,
     }
-    return plan, missing
+    questions = [
+        {"field": fact_id, "question": FACT_QUESTIONS[fact_id]}
+        for fact_id in missing if fact_id in FACT_QUESTIONS
+    ]
+    if "body" in missing:
+        questions.append(
+            {"field": "body", "question": "部分正文页为空，请补充资料或减少页数。"}
+        )
+    return plan, missing, questions
 
 
 def _validate_plan(service, plan, scenario, page_count, raw_text):
@@ -323,6 +368,9 @@ def _mode(service):
 
 
 def generate(service, owner, identifier, expected_revision):
+    # Read the immutable inputs in a short transaction, then build the plan
+    # outside it: a real provider may take up to its configured timeout and must
+    # not hold the SQLite writer lock.
     with service.db.transaction() as connection:
         row = _row(connection, identifier, owner)
         _revision_matches(row, expected_revision)
@@ -331,19 +379,29 @@ def generate(service, owner, identifier, expected_revision):
         if _mode(service) != "mock":
             raise ApiError(503, "PLAN_GENERATION_FAILED",
                            "真实模式规划尚未接入，请使用 Mock 或等待 Provider 合入")
-        plan, missing = _build_mock_plan(service, row)
-        document = _validate_plan(service, plan, row["scenario"], row["page_count"],
-                                  row["raw_text"])
-        status = "needs_input" if missing else "needs_confirmation"
-        outline = [
-            {"title": page.title, "body": page.body} for page in document.pages
-        ]
+        snapshot = dict(row)
+    plan, missing, questions = _build_mock_plan(service, snapshot)
+    document = _validate_plan(service, plan, snapshot["scenario"], snapshot["page_count"],
+                              snapshot["raw_text"])
+    status = "needs_input" if missing else "needs_confirmation"
+    outline = [
+        {"title": page.title, "body": page.body} for page in document.pages
+    ]
+    # Apply only when the revision is still the one that was planned.
+    with service.db.transaction() as connection:
+        current = _row(connection, identifier, owner)
+        require(current["revision"] == expected_revision, 409, "PLAN_REVISION_CONFLICT",
+                "规划在生成期间被修改，请重新载入", {"currentRevision": current["revision"]})
         connection.execute(
             "UPDATE plans SET revision=revision+1, status=?, plan_json=?, outline_json=?,"
-            " analysis_mode='mock', confirmed_revision=NULL, confirmed_snapshot_json=NULL,"
-            " last_error_json=NULL, updated_at=? WHERE id=?",
+            " missing_json=?, questions_json=?, analysis_mode='mock',"
+            " confirmed_revision=NULL, confirmed_snapshot_json=NULL,"
+            " last_error_json=NULL, updated_at=? WHERE id=? AND revision=?",
             (status, json.dumps(plan, ensure_ascii=False),
-             json.dumps(outline, ensure_ascii=False), now(), identifier),
+             json.dumps(outline, ensure_ascii=False),
+             json.dumps(missing, ensure_ascii=False),
+             json.dumps(questions, ensure_ascii=False),
+             now(), identifier, expected_revision),
         )
         return payload(_row(connection, identifier, owner))
 
