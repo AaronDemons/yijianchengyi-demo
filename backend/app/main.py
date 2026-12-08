@@ -114,6 +114,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @application.get("/notifications", include_in_schema=False)
     @application.get("/templates-workbench", include_in_schema=False)
     @application.get("/wizard", include_in_schema=False)
+    @application.get("/wizard/{frontend_path}", include_in_schema=False)
     @application.get("/create/{frontend_path}", include_in_schema=False)
     @application.get("/projects/{project_id}", include_in_schema=False)
     @application.get("/projects/{project_id}/pages/{task_id}", include_in_schema=False)

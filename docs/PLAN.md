@@ -64,7 +64,7 @@
 
 1. 创建 `revision=1`；`PATCH`、`generate` 成功后 `revision+1`。
 2. `generate` 以 `expectedRevision` 校验；冲突返回 409 `PLAN_REVISION_CONFLICT`（附 `currentRevision`）。
-3. 任何 `PATCH` 都会清空 `plan`、`confirmedRevision` 和快照，必须重新生成、重新确认。
+3. 任何 `PATCH` 都会清空 `plan`、`confirmedRevision` 和快照，必须重新生成、重新确认；只改 `pageCount` 而未同时提交 `outline` 时，旧大纲一并清空。
 4. `confirm` 要求 `status=needs_confirmation`、`expectedRevision` 当前、且 `confirmedFactIds` 恰好覆盖全部事实；不递增 `revision`，写入 `confirmedSnapshot`。
 5. 确认后计划不可变；`snapshot` 仅在 `confirmedRevision == revision` 时返回，否则 409 `CONFIRMATION_STALE`。
 6. 跨会话访问一律 404；匿名会话可创建计划，但角色 D 消费前必须由同一会话确认。
@@ -87,6 +87,7 @@
 - 默认 `analysisMode=mock`：按 `标题：`、`时间：`、`地点：`、`主办方：` 标签确定性提取；正文按句拆分并均分到各页；模板取该类型/风格下第一个可用模板。
 - Mock 不截断原文：单句超过模板容量时按容量切分；仍无法满足则返回 `PLAN_INVALID`。
 - 真实模式由角色 C 的 Provider 提供规划 JSON，本服务只做校验与确认；真实失败必须显式报错，不静默回退 Mock。
+- 在 Provider 合入前，`LLM_MODE=real` 时 `generate` 返回 503 `PLAN_GENERATION_FAILED`，不会用 Mock 结果冒充真实调用。
 
 ## 7. 已知限制
 

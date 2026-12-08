@@ -135,6 +135,12 @@ def update(service, owner, identifier, payload_model):
                 "大纲页数必须与计划页数一致",
                 {"outlinePages": len(outline)},
             )
+            outline_json = json.dumps(outline, ensure_ascii=False)
+        elif payload_model.page_count is not None:
+            # A different page count invalidates the previous outline.
+            outline_json = None
+        else:
+            outline_json = row["outline_json"]
         connection.execute(
             "UPDATE plans SET revision=revision+1, status='draft', outline_json=?,"
             " style=COALESCE(?, style), page_count=COALESCE(?, page_count),"
@@ -142,8 +148,7 @@ def update(service, owner, identifier, payload_model):
             " confirmed_snapshot_json=NULL, last_error_json=NULL, updated_at=?"
             " WHERE id=?",
             (
-                json.dumps(outline, ensure_ascii=False) if outline is not None
-                else row["outline_json"],
+                outline_json,
                 payload_model.style,
                 payload_model.page_count,
                 now(),
@@ -215,6 +220,14 @@ def _build_mock_plan(service, row):
         title = title[:title_capacity]
     outline = json.loads(row["outline_json"]) if row["outline_json"] else []
     page_count = row["page_count"]
+    if outline:
+        require(
+            len(outline) == page_count,
+            422,
+            "PLAN_INVALID",
+            "大纲页数与计划页数不一致，请重新生成大纲",
+            {"outlinePages": len(outline)},
+        )
 
     if outline:
         bodies = [item.get("body", "") for item in outline]
@@ -305,12 +318,19 @@ def _validate_plan(service, plan, scenario, page_count, raw_text):
     return document
 
 
+def _mode(service):
+    return service.settings.llm_mode
+
+
 def generate(service, owner, identifier, expected_revision):
     with service.db.transaction() as connection:
         row = _row(connection, identifier, owner)
         _revision_matches(row, expected_revision)
         require(row["status"] in {"draft", "needs_input", "needs_confirmation", "failed"},
                 409, "PLAN_NOT_READY", "当前状态不能重新生成规划")
+        if _mode(service) != "mock":
+            raise ApiError(503, "PLAN_GENERATION_FAILED",
+                           "真实模式规划尚未接入，请使用 Mock 或等待 Provider 合入")
         plan, missing = _build_mock_plan(service, row)
         document = _validate_plan(service, plan, row["scenario"], row["page_count"],
                                   row["raw_text"])

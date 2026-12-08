@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.main import create_app
+from app.services import plans
 
 COMPLETE = (
     "标题：秋日读书会。时间：2026年11月7日14:00。地点：图书馆一楼交流区。"
@@ -157,3 +158,30 @@ def test_outline_overflow_is_rejected(client):
 
 def test_wizard_entry_is_registered(client):
     assert any(getattr(route, "path", "") == "/wizard" for route in client.app.routes)
+
+
+def test_page_count_change_clears_outline_and_regenerates(client):
+    plan = create(client)
+    generated = generate(client, plan).json()
+    patched = client.patch(f"/api/v2/plans/{plan['id']}", json={
+        "expectedRevision": generated["revision"], "pageCount": 4,
+    })
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["outline"] == []
+    regenerated = generate(client, patched.json())
+    assert regenerated.status_code == 200, regenerated.text
+    assert len(regenerated.json()["plan"]["pages"]) == 4
+
+
+def test_real_mode_fails_explicitly(client, monkeypatch):
+    plan = create(client)
+    monkeypatch.setattr(plans, "_mode", lambda service: "real")
+    response = generate(client, plan)
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "PLAN_GENERATION_FAILED"
+    assert client.get(f"/api/v2/plans/{plan['id']}").json()["plan"] is None
+
+
+def test_wizard_deep_link_is_registered(client):
+    paths = {getattr(route, "path", "") for route in client.app.routes}
+    assert "/wizard" in paths and "/wizard/{frontend_path}" in paths
