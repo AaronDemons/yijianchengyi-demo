@@ -24,6 +24,7 @@
 | `POST /api/v2/projects/{projectId}/render` | 头 `Idempotency-Key: <uuid>` | 202。为“已确认且预览过期”的每一页各排一个生成任务，返回 `queued[]`（含 job）、`skipped[]`（`PREVIEW_FRESH`/`CONFIRMATION_REQUIRED`）、`failed[]`（如 `QUEUE_FULL`、`TASK_BUSY`） |
 | `GET /api/v2/projects/{projectId}/status` | — | 轮询用的精简进度：每页 `phase`/`previewFresh`/`activeJob`/`lastError`，`summary` 含 `total`/`fresh`/`rendering`/`failed`/`needsConfirmation`/`exportable` |
 | `GET /api/v2/projects/{projectId}/export?expectedRevision=` | — | 多页 PDF，每页一张当前版本预览，响应头 `X-Export-Pages`；有页面预览过期返回 409 `PREVIEW_STALE`，`details.taskIds` 列出这些页；空项目 409 `EMPTY_PROJECT` |
+| `GET /api/v2/projects/{projectId}/export?expectedRevision=&format=pptx` | — | 图片式 PPTX，规则同 PDF；从确认计划批量建页见 [DECK.md](DECK.md) |
 
 使用顺序：建项目 → 加页 → 每页选模板、分析、确认（沿用单页接口）→ `render` → 轮询 `status` 或各 job → `summary.exportable` 为真后导出。缩略图直接用每页的 `previewAssetId` 调 `/api/assets/{assetId}/file`。`/api/v2/tasks` 列表中每个作品带 `projectId`，独立作品为 `null`，前端可据此在“我的作品”中隐藏或归组项目页面。
 

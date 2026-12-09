@@ -94,11 +94,13 @@ class Studio:
         from app.services.materials import initialize as initialize_materials
         from app.services.plans import initialize as initialize_plans
         from app.services.projects import initialize as initialize_projects
+        from app.services.deck import initialize as initialize_deck
         from app.services.template_workbench import initialize as initialize_workbench
 
         initialize_accounts(self.db)
         initialize_management(self.db)
         initialize_projects(self.db)
+        initialize_deck(self.db)
         initialize_plans(self.db)
         initialize_materials(self.db)
         initialize_layouts(self.db)
