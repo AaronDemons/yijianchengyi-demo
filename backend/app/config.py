@@ -37,6 +37,9 @@ class Settings(BaseSettings):
     llm_local_disable_thinking: bool = True
     llm_local_max_tokens: int = Field(default=1024, ge=128, le=4096)
     llm_local_timeout_seconds: float = Field(default=120, gt=0, le=180)
+    llm_plan_timeout_seconds: float = Field(default=120, gt=0, le=900)
+    llm_plan_max_retries: int = Field(default=0, ge=0, le=1)
+    llm_plan_max_tokens: int = Field(default=4096, ge=256, le=8192)
     llm_timeout_seconds: float = Field(default=60, gt=0, le=60)
     llm_max_retries: int = Field(default=1, ge=0, le=1)
     job_concurrency: int = Field(default=2, ge=1, le=2)
