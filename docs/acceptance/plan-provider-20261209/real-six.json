@@ -1,0 +1,77 @@
+{
+  "status": "passed",
+  "seconds": 74.33,
+  "result": {
+    "plan": {
+      "title": "校园科学讲座",
+      "theme": {
+        "scenario": "poster",
+        "style": "fresh"
+      },
+      "pages": [
+        {
+          "index": 0,
+          "kind": "cover",
+          "title": "校园科学讲座",
+          "body": "2027年3月12日14:00，图书馆报告厅。主办方：校园科学社。介绍本次讲座的背景与目标，分享科学阅读方法，展示三项校园实践，讨论学习中的常见问题，邀请同学交流，最后说明参与方式并感谢大家。",
+          "templateId": "poster-fresh-v1"
+        },
+        {
+          "index": 1,
+          "kind": "content",
+          "title": "讲座背景与目标",
+          "body": "介绍本次讲座的背景与目标，分享科学阅读方法。",
+          "templateId": "poster-fresh-v1"
+        },
+        {
+          "index": 2,
+          "kind": "content",
+          "title": "科学阅读方法",
+          "body": "分享科学阅读方法，展示三项校园实践。",
+          "templateId": "poster-fresh-v1"
+        },
+        {
+          "index": 3,
+          "kind": "content",
+          "title": "校园实践展示",
+          "body": "展示三项校园实践，讨论学习中的常见问题。",
+          "templateId": "poster-fresh-v1"
+        },
+        {
+          "index": 4,
+          "kind": "content",
+          "title": "交流与参与",
+          "body": "邀请同学交流，最后说明参与方式并感谢大家。",
+          "templateId": "poster-fresh-v1"
+        },
+        {
+          "index": 5,
+          "kind": "closing",
+          "title": "期待您的到来",
+          "body": "介绍本次讲座的背景与目标，分享科学阅读方法，展示三项校园实践，讨论学习中的常见问题，邀请同学交流，最后说明参与方式并感谢大家。",
+          "templateId": "poster-fresh-v1"
+        }
+      ],
+      "facts": [
+        {
+          "id": "time",
+          "kind": "time",
+          "value": "2027年3月12日14:00"
+        },
+        {
+          "id": "location",
+          "kind": "location",
+          "value": "图书馆报告厅"
+        },
+        {
+          "id": "organizer",
+          "kind": "person",
+          "value": "校园科学社"
+        }
+      ],
+      "warnings": []
+    },
+    "missing": [],
+    "questions": []
+  }
+}
