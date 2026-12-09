@@ -7,7 +7,7 @@ from pydantic import Field, StrictInt, field_validator, model_validator
 from app.models._base import ContractModel, ensure_unique
 from app.models.templates import Scenario, Style
 
-MAX_PAGES = 12
+MAX_PAGES = 10
 MAX_FACTS = 50
 
 
@@ -29,14 +29,20 @@ class OutlinePage(ContractModel):
 
 class PlanPatch(ContractModel):
     expected_revision: Annotated[StrictInt, Field(ge=1)]
+    raw_text: Annotated[str, Field(min_length=1, max_length=20000)] | None = None
     outline: Annotated[list[OutlinePage], Field(max_length=MAX_PAGES)] | None = None
     style: Style | None = None
     page_count: Annotated[StrictInt, Field(ge=1, le=MAX_PAGES)] | None = None
 
     @model_validator(mode="after")
     def at_least_one_change(self):
-        if self.outline is None and self.style is None and self.page_count is None:
-            raise ValueError("至少需要修改 outline、style 或 pageCount 之一")
+        if (
+            self.raw_text is None
+            and self.outline is None
+            and self.style is None
+            and self.page_count is None
+        ):
+            raise ValueError("至少需要修改 rawText、outline、style 或 pageCount 之一")
         return self
 
 
