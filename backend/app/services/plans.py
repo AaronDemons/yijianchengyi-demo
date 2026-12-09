@@ -13,10 +13,13 @@ from pydantic import ValidationError
 
 from app.errors import ApiError
 from app.models.plans import PlanDocument, PlanFact, PlanPage, PlanTheme
+from app.providers.plan import RealPlanProvider
 from app.services.studio import now, require
 from app.services.templates import TemplateNotFoundError, field_capacity_errors
 
 MAX_PAGES = 12
+DECK_STYLE = "modern"
+DECK_TEMPLATE_ID = "article-image-modern-v2"
 FACT_LABELS = {
     "time": ("时间", "活动时间"),
     "location": ("地点", "活动地点"),
@@ -107,12 +110,15 @@ def payload(row):
 
 def create(service, owner, payload_model):
     identifier, stamp = str(uuid4()), now()
+    style = payload_model.style or (
+        DECK_STYLE if payload_model.scenario == "article_image" else None
+    )
     with service.db.transaction() as connection:
         connection.execute(
             "INSERT INTO plans(id,owner_session_id,revision,status,raw_text,scenario,style,"
             "page_count,created_at,updated_at) VALUES (?,?,1,'draft',?,?,?,?,?,?)",
             (identifier, owner, payload_model.raw_text, payload_model.scenario,
-             payload_model.style, payload_model.page_count, stamp, stamp),
+             style, payload_model.page_count, stamp, stamp),
         )
         return payload(_row(connection, identifier, owner))
 
@@ -231,6 +237,11 @@ def _page_chunks(text, page_count, capacity):
 
 
 def _template_for(service, scenario, style, title_capacity_need):
+    if scenario == "article_image" and style == DECK_STYLE:
+        try:
+            return service.template(DECK_TEMPLATE_ID)
+        except TemplateNotFoundError:
+            pass
     for candidate_style in (style, None):
         items = service.catalog.list_templates(scenario=scenario, style=candidate_style).items
         for item in items:
@@ -240,6 +251,27 @@ def _template_for(service, scenario, style, title_capacity_need):
         if items:
             return service.template(items[0].id)
     raise ApiError(422, "PLAN_INVALID", "没有可用于该类型和风格的模板")
+
+
+def _candidate_templates(service, scenario, style):
+    """Candidates for the provider; the 16:9 deck is pinned to modern v2."""
+    if scenario == "article_image" and style == DECK_STYLE:
+        documents = [service.template(DECK_TEMPLATE_ID)]
+    else:
+        documents = [
+            service.template(item.id)
+            for item in service.catalog.list_templates(scenario=scenario, style=style).items
+        ]
+    return [
+        {
+            "id": document["id"],
+            "scenario": document["scenario"],
+            "style": document["style"],
+            "titleMaxChars": document["fields"]["title"]["maxChars"],
+            "bodyMaxChars": document["fields"]["body"]["maxChars"],
+        }
+        for document in documents
+    ]
 
 
 def _build_mock_plan(service, row):
@@ -367,7 +399,7 @@ def _mode(service):
     return service.settings.llm_mode
 
 
-def generate(service, owner, identifier, expected_revision):
+async def generate(service, owner, identifier, expected_revision):
     # Read the immutable inputs in a short transaction, then build the plan
     # outside it: a real provider may take up to its configured timeout and must
     # not hold the SQLite writer lock.
@@ -376,11 +408,28 @@ def generate(service, owner, identifier, expected_revision):
         _revision_matches(row, expected_revision)
         require(row["status"] in {"draft", "needs_input", "needs_confirmation", "failed"},
                 409, "PLAN_NOT_READY", "当前状态不能重新生成规划")
-        if _mode(service) != "mock":
-            raise ApiError(503, "PLAN_GENERATION_FAILED",
-                           "真实模式规划尚未接入，请使用 Mock 或等待 Provider 合入")
         snapshot = dict(row)
-    plan, missing, questions = _build_mock_plan(service, snapshot)
+    outline_input = json.loads(snapshot["outline_json"]) if snapshot["outline_json"] else []
+    if _mode(service) == "real":
+        provider = RealPlanProvider()
+        result = await provider.generate(
+            {
+                "rawText": snapshot["raw_text"],
+                "scenario": snapshot["scenario"],
+                "style": snapshot["style"],
+                "pageCount": snapshot["page_count"],
+                "candidateTemplates": _candidate_templates(
+                    service, snapshot["scenario"], snapshot["style"]
+                ),
+                "outline": outline_input,
+            },
+            service.settings,
+        )
+        plan, missing, questions = result["plan"], result["missing"], result["questions"]
+        mode = "real"
+    else:
+        plan, missing, questions = _build_mock_plan(service, snapshot)
+        mode = "mock"
     document = _validate_plan(service, plan, snapshot["scenario"], snapshot["page_count"],
                               snapshot["raw_text"])
     status = "needs_input" if missing else "needs_confirmation"
@@ -394,14 +443,14 @@ def generate(service, owner, identifier, expected_revision):
                 "规划在生成期间被修改，请重新载入", {"currentRevision": current["revision"]})
         connection.execute(
             "UPDATE plans SET revision=revision+1, status=?, plan_json=?, outline_json=?,"
-            " missing_json=?, questions_json=?, analysis_mode='mock',"
+            " missing_json=?, questions_json=?, analysis_mode=?,"
             " confirmed_revision=NULL, confirmed_snapshot_json=NULL,"
             " last_error_json=NULL, updated_at=? WHERE id=? AND revision=?",
             (status, json.dumps(plan, ensure_ascii=False),
              json.dumps(outline, ensure_ascii=False),
              json.dumps(missing, ensure_ascii=False),
              json.dumps(questions, ensure_ascii=False),
-             now(), identifier, expected_revision),
+             mode, now(), identifier, expected_revision),
         )
         return payload(_row(connection, identifier, owner))
 

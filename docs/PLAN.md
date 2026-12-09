@@ -89,8 +89,7 @@
 
 - 默认 `analysisMode=mock`：按 `标题：`、`时间：`、`地点：`、`主办方：` 标签确定性提取；正文按句拆分并均分到各页；模板取该类型/风格下第一个可用模板。
 - Mock 不截断原文：单句超过模板容量时按容量切分；仍无法满足则返回 `PLAN_INVALID`。
-- 真实模式由角色 C 的 Provider 提供规划 JSON，本服务只做校验与确认；真实失败必须显式报错，不静默回退 Mock。
-- 在 Provider 合入前，`LLM_MODE=real` 时 `generate` 返回 503 `PLAN_GENERATION_FAILED`，不会用 Mock 结果冒充真实调用。
+- 真实模式已接入 `app/providers/plan.py`（角色 C）；本服务只做输入构造、二次校验与确认；真实失败返回 503 `PLAN_GENERATION_FAILED`，不静默回退 Mock。
 
 ## 7. Provider 对接约定（角色 C）
 
@@ -121,6 +120,7 @@
 ```
 
 - 模板：模型只能从 `candidateTemplates` 的 ID 中选择；本轮整套使用同一模板；服务端复核存在性、类型与容量，越权或超容量直接拒绝。
+- 16:9 演示固定为 `article_image` + `modern` + `article-image-modern-v2`：`scenario=article_image` 未指定风格时默认 `modern`，候选模板只给 v2；海报仍按用户选择的风格筛选。
 - 事实：本轮必须覆盖 time/location/organizer；姓名、金额、联系方式如出现则一并返回，并由服务端做原文定位；遗漏由服务端按 `missing` 置 `needs_input`。
 - 空正文：正文页 body 为空时服务端置 `needs_input` 并给出 `questions`，不把空页交给角色 D。
 - 超时/重试：规划请求使用独立配置 `LLM_PLAN_TIMEOUT_SECONDS`（默认 120）与 `LLM_PLAN_MAX_RETRIES`（默认 0），与单页分析分开。

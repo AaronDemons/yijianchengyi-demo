@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
+from app.errors import ApiError
 from app.main import create_app
 from app.services import plans
 
@@ -237,3 +238,94 @@ def test_generate_rechecks_revision_after_building(client, monkeypatch):
     response = generate(client, plan)
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "PLAN_REVISION_CONFLICT"
+
+
+ARTICLE = (
+    "标题：秋日读书会。时间：周六。地点：图书馆。主办方：阅读社。"
+    "正文：欢迎参加。分享阅读。好书交换。作者分享。自由讨论。结束。"
+)
+
+
+def real_result(page_count=6):
+    bodies = ["欢迎参加。", "分享阅读。", "好书交换。", "作者分享。", "自由讨论。", "结束。"]
+    pages = []
+    for index in range(page_count):
+        kind = "cover" if index == 0 else "closing" if index == page_count - 1 else "content"
+        pages.append({
+            "index": index, "kind": kind, "title": f"第 {index + 1} 页",
+            "body": bodies[index], "templateId": "article-image-modern-v2",
+        })
+    return {
+        "plan": {
+            "title": "秋日读书会",
+            "theme": {"scenario": "article_image", "style": "modern"},
+            "pages": pages,
+            "facts": [
+                {"id": "time", "kind": "time", "value": "周六"},
+                {"id": "location", "kind": "location", "value": "图书馆"},
+                {"id": "organizer", "kind": "person", "value": "阅读社"},
+            ],
+            "warnings": [],
+        },
+        "missing": [],
+        "questions": [],
+    }
+
+
+class FakePlanProvider:
+    def __init__(self, result=None, error=None):
+        self.result = result
+        self.error = error
+        self.calls = []
+
+    async def generate(self, data, settings):
+        self.calls.append(data)
+        if self.error is not None:
+            raise self.error
+        return self.result
+
+
+def test_article_image_deck_defaults_to_modern_v2(client):
+    plan = client.post("/api/v2/plans", json={
+        "rawText": ARTICLE, "scenario": "article_image", "pageCount": 6,
+    }).json()
+    assert plan["style"] == "modern"
+    response = generate(client, plan)
+    assert response.status_code == 200, response.text
+    generated = response.json()
+    assert generated["status"] == "needs_confirmation"
+    assert {page["templateId"] for page in generated["plan"]["pages"]} == {
+        "article-image-modern-v2",
+    }
+
+
+def test_real_mode_calls_plan_provider(client, monkeypatch):
+    plan = client.post("/api/v2/plans", json={
+        "rawText": ARTICLE, "scenario": "article_image", "pageCount": 6,
+    }).json()
+    fake = FakePlanProvider(result=real_result())
+    monkeypatch.setattr(plans, "RealPlanProvider", lambda: fake)
+    monkeypatch.setattr(plans, "_mode", lambda service: "real")
+    response = generate(client, plan)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["analysisMode"] == "real"
+    assert body["status"] == "needs_confirmation"
+    call = fake.calls[0]
+    assert call["style"] == "modern" and call["pageCount"] == 6
+    assert [item["id"] for item in call["candidateTemplates"]] == [
+        "article-image-modern-v2",
+    ]
+
+
+def test_real_mode_provider_error_is_explicit(client, monkeypatch):
+    plan = client.post("/api/v2/plans", json={
+        "rawText": ARTICLE, "scenario": "article_image", "pageCount": 6,
+    }).json()
+    fake = FakePlanProvider(error=ApiError(503, "PLAN_GENERATION_FAILED", "模型不可用"))
+    monkeypatch.setattr(plans, "RealPlanProvider", lambda: fake)
+    monkeypatch.setattr(plans, "_mode", lambda service: "real")
+    response = generate(client, plan)
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "PLAN_GENERATION_FAILED"
+    assert client.get(f"/api/v2/plans/{plan['id']}").json()["plan"] is None

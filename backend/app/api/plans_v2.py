@@ -36,7 +36,7 @@ async def update(plan_id: PlanId, payload: PlanPatch, service: Service, owner: O
 
 @router.post("/{planId}/generate")
 async def generate(plan_id: PlanId, payload: PlanGenerate, service: Service, owner: Owner):
-    return plans.generate(service, owner, str(plan_id), payload.expected_revision)
+    return await plans.generate(service, owner, str(plan_id), payload.expected_revision)
 
 
 @router.post("/{planId}/confirm")
